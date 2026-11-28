@@ -4,3 +4,5 @@ dist
 .claude
 # scraper (local only)
 scripts/
+# raw geodata (local only, ~GB)
+geodata/

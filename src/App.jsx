@@ -47,6 +47,9 @@ export default function App() {
   const [optResult, setOptResult] = useState(null);
   const [selArea, setSelArea] = useState(() => new Set()); // selected spawn area ids
   const [view3d, setView3d] = useState(null); // region shown in 3D, game coordinates
+  const [showGeo, setShowGeo] = useState(saved.geo ?? true); // terrain relief from geodata
+  const [geoOpacity, setGeoOpacity] = useState(saved.geoOpacity ?? 0.85);
+  useEffect(() => saveSettings({ geo: showGeo, geoOpacity }), [showGeo, geoOpacity]);
   const viewRef = useRef(null); // visible part of the map in game coordinates
 
   // Remember chronicle, level range and train settings.
@@ -295,7 +298,16 @@ export default function App() {
           trainMode={train}
           selection={selList}
           onAreas={onAreas}
+          showGeo={showGeo}
+          geoOpacity={geoOpacity}
         />
+        <div className="geo-ctl" title="Prawdziwy teren z geodaty L2J (High Five)">
+          <label>
+            <input type="checkbox" checked={showGeo} onChange={(e) => setShowGeo(e.target.checked)} />
+            Teren
+          </label>
+          {showGeo && <input type="range" min="0.2" max="1" step="0.05" value={geoOpacity} onChange={(e) => setGeoOpacity(+e.target.value)} />}
+        </div>
         {!index && !error && <div className="loading">Wczytywanie danych {chronicle.name}…</div>}
         {train && drawing && <div className="loading">Rysowanie trasy: klikaj kolejne punkty na mapie</div>}
         {index && (

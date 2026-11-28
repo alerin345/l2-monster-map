@@ -733,7 +733,6 @@ input:focus {
   width: 110px;
 }
 .map3d-bar button {
-  margin-left: auto;
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -764,4 +763,40 @@ input:focus {
   font-size: 12px;
   line-height: 1.45;
   max-width: 320px;
+}
+
+.geo-ctl {
+  position: absolute;
+  top: 12px;
+  right: 225px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(20, 16, 12, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.geo-ctl label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  cursor: pointer;
+}
+.geo-ctl input[type='checkbox'],
+.geo-ctl input[type='range'] {
+  accent-color: var(--gold);
+}
+.geo-ctl input[type='range'] {
+  width: 80px;
+}
+.map3d-bar select {
+  width: auto;
+  padding: 3px 6px;
+}
+
+.map3d-bar .top-btn {
+  margin-left: auto;
 }

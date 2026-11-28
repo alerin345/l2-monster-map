@@ -1,12 +1,13 @@
-// 3D view of the visible part of the map: the map image is the ground and every spawn
-// area is a slab floating at its real height (Z), so dungeon floors, towers and caves
-// show up as layers. Real terrain relief is not available in the data.
+// 3D view of the visible part of the map. The ground is the real terrain from L2J
+// geodata (heights + shaded relief) or the flat drawn map; every spawn area is a slab at
+// its real height (Z), so dungeon floors, towers and caves show up as layers.
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SCALE } from './chronicles.js';
 import { aggregate, areaColor, fmt } from './data.js';
+import { heightSampler, loadGeoIndex, reliefCanvas } from './geo.js';
 
 const U = 100; // game units per scene unit
 const SLAB = 1.2; // slab thickness in scene units
@@ -70,7 +71,9 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
   const tipRef = useRef(null);
   const apiRef = useRef({});
   const [exag, setExag] = useState(2);
-  const [opacity, setOpacity] = useState(0.85);
+  const [opacity, setOpacity] = useState(1);
+  const [groundMode, setGroundMode] = useState('geo'); // 'geo' terrain or 'map' drawn map
+  const [terrainNote, setTerrainNote] = useState('');
   const [stats, setStats] = useState(null);
 
   useEffect(() => {
@@ -108,21 +111,73 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     const h = (by1 - by0) / U;
     const span = Math.max(w, h);
 
-    // ground: the map image
-    const groundMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(w, h), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.renderOrder = -1;
-    scene.add(ground);
-    regionTexture(cfg, bbox, (t) => {
-      groundMat.map = t;
-      groundMat.needsUpdate = true;
-    });
-
     // everything with a height goes into `lift`, scaled vertically by the exaggeration
     const lift = new THREE.Group();
     lift.scale.y = exag;
     scene.add(lift);
+
+    // ground: real terrain from geodata, or the flat drawn map
+    let alive = true;
+    const groundMat =
+      groundMode === 'geo'
+        ? new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity, side: THREE.DoubleSide })
+        : new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
+    const flatGround = () => {
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(w, h), groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.renderOrder = -1;
+      scene.add(ground);
+      regionTexture(cfg, bbox, (t) => {
+        if (!alive) return t.dispose();
+        groundMat.map = t;
+        groundMat.needsUpdate = true;
+      });
+    };
+    if (groundMode === 'geo') {
+      setTerrainNote('Wczytywanie terenu…');
+      (async () => {
+        const gi = await loadGeoIndex();
+        if (!alive) return;
+        if (!gi) {
+          setTerrainNote('Brak danych terenu: płaska mapa.');
+          flatGround();
+          return;
+        }
+        const [sample, canvas] = await Promise.all([heightSampler(gi, bbox), reliefCanvas(gi, bbox)]);
+        if (!alive) return;
+        const gw = bx1 - bx0;
+        const gh = by1 - by0;
+        const step = Math.max(128, Math.ceil(Math.max(gw, gh) / 400 / 128) * 128);
+        const nx = Math.max(2, Math.ceil(gw / step) + 1);
+        const ny = Math.max(2, Math.ceil(gh / step) + 1);
+        const geo = new THREE.PlaneGeometry(w, h, nx - 1, ny - 1);
+        geo.rotateX(-Math.PI / 2); // rows run north to south, like game y
+        const pos = geo.attributes.position;
+        for (let j = 0; j < ny; j++)
+          for (let i = 0; i < nx; i++) {
+            const v = sample(bx0 + (gw * i) / (nx - 1), by0 + (gh * j) / (ny - 1));
+            pos.setY(j * nx + i, v === null ? 0 : sy(v));
+          }
+        geo.computeVertexNormals();
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        groundMat.map = tex;
+        groundMat.needsUpdate = true;
+        const terrain = new THREE.Mesh(geo, groundMat);
+        terrain.renderOrder = -1;
+        lift.add(terrain);
+        for (const s of labels) {
+          const v = sample(s.userData.gx, s.userData.gy);
+          s.userData.h = v === null ? 0 : sy(v);
+          s.position.y = s.userData.h * lift.scale.y + 1;
+        }
+        setTerrainNote('Teren z geodaty L2J (najwyższa warstwa; lochy pod ziemią widać po zmniejszeniu przezroczystości).');
+      })();
+    } else {
+      setTerrainNote('');
+      flatGround();
+    }
 
     // spawn slabs, merged per colour; ranges map triangles back to areas for hover
     const byColor = new Map();
@@ -228,6 +283,9 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
       for (const l of locs) {
         const s = label(l.n);
         s.position.set(sx(l.x), 0.5, sz(l.y));
+        s.userData.gx = l.x;
+        s.userData.gy = l.y;
+        s.userData.h = 0;
         s.scale.set(lh * s.userData.aspect, lh, 1);
         scene.add(s);
         labels.push(s);
@@ -236,7 +294,12 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
 
     // camera
     const camera = new THREE.PerspectiveCamera(45, host.clientWidth / host.clientHeight, 0.1, span * 20 + 1000);
-    camera.position.set(0, span * 0.75, span * 0.6);
+    // start looking almost straight down, like a satellite view
+    const topView = () => {
+      camera.position.set(0, span * 1.1, span * 0.05);
+      controls.target.set(0, 0, 0);
+      camera.up.set(0, 1, 0);
+    };
     const controls = new MapControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.12;
@@ -244,7 +307,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     controls.minDistance = 3;
     controls.maxDistance = span * 4 + 50;
     controls.zoomToCursor = true;
-    controls.target.set(0, 0, 0);
+    topView();
     controls.update();
 
     // hover
@@ -316,11 +379,12 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
 
-    apiRef.current = { lift, groundMat };
+    apiRef.current = { lift, groundMat, labels, topView };
     const zs = areas.map((a) => a.t.z);
     setStats({ areas: areas.length, zMin: zs.length ? Math.min(...zs) : 0, zMax: zs.length ? Math.max(...zs) : 0, z0 });
 
     return () => {
+      alive = false;
       cancelAnimationFrame(raf);
       ro.disconnect();
       controls.dispose();
@@ -338,10 +402,11 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     };
     // the scene is rebuilt only when the region or data change; sliders update it in place
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, index, pass, bbox, route, routeZ, selection]);
+  }, [cfg, index, pass, bbox, route, routeZ, selection, groundMode]);
 
   useEffect(() => {
     if (apiRef.current.lift) apiRef.current.lift.scale.y = exag;
+    for (const s of apiRef.current.labels || []) s.position.y = s.userData.h * exag + 1;
   }, [exag]);
   useEffect(() => {
     if (apiRef.current.groundMat) apiRef.current.groundMat.opacity = opacity;
@@ -358,9 +423,19 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           <input type="range" min="1" max="8" step="0.5" value={exag} onChange={(e) => setExag(+e.target.value)} />
         </label>
         <label>
-          Mapa
+          Podłoże
+          <select value={groundMode} onChange={(e) => setGroundMode(e.target.value)}>
+            <option value="geo">teren (geodata)</option>
+            <option value="map">mapa rysunkowa</option>
+          </select>
+        </label>
+        <label>
+          Krycie
           <input type="range" min="0" max="1" step="0.05" value={opacity} onChange={(e) => setOpacity(+e.target.value)} />
         </label>
+        <button className="top-btn" onClick={() => apiRef.current.topView?.()}>
+          Z góry
+        </button>
         <button onClick={onClose}>Zamknij 3D</button>
       </div>
       <div className="map3d-help">
@@ -372,7 +447,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           </>
         )}
         <br />
-        Rzeźba terenu nie jest dostępna w danych: obszary spawnu wiszą na swojej prawdziwej wysokości nad płaską mapą.
+        {terrainNote || 'Obszary spawnu wiszą na swojej prawdziwej wysokości nad płaską mapą.'}
       </div>
     </div>
   );

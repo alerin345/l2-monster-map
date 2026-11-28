@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { SCALE } from './chronicles.js';
 import { aggregate, areaColor, fmt, territoriesNear } from './data.js';
+import { loadGeoIndex, regionBounds, reliefUrl } from './geo.js';
 
 const TAG = { q: ' · Quest', c: ' · NPC', r: ' · Raid Boss' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -235,7 +236,7 @@ function tipRows(rows) {
   return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
 }
 
-export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas }) {
+export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85 }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const L_ = useRef({});
@@ -261,6 +262,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
       renderer: L.canvas({ padding: 0.3 }),
     });
     map.createPane('bg').style.zIndex = 250;
+    map.createPane('geo').style.zIndex = 260;
     map.createPane('spawns').style.zIndex = 350;
     const spawns = new SpawnCanvas({ pane: 'spawns', padding: 0.3 }).addTo(map);
     const hl = L.layerGroup().addTo(map);
@@ -368,6 +370,54 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     map.setMaxBounds(L.latLngBounds(bounds).pad(0.25));
     map.fitBounds(bounds);
   }, [cfg]);
+
+  // Terrain relief from geodata: low-res images when zoomed out, high-res for the
+  // regions in view when zoomed in.
+  useEffect(() => {
+    if (!showGeo) return;
+    const map = mapRef.current;
+    let alive = true;
+    const overlays = [];
+    const refresh = () => {
+      const hi = map.getZoom() >= 0.5;
+      const view = map.getBounds().pad(0.2);
+      for (const o of overlays) {
+        const want = hi && view.intersects(o.getBounds());
+        if (want !== o._hi) {
+          o._hi = want;
+          o.setUrl(reliefUrl(o._rx, o._ry, want));
+        }
+      }
+    };
+    loadGeoIndex().then((idx) => {
+      if (!alive || !idx) return;
+      const c = cfgRef.current;
+      const ll = (x, y) => [-(c.zy + y * SCALE), c.zx + x * SCALE];
+      for (const [rx, ry] of idx.regions) {
+        const [x0, y0, x1, y1] = regionBounds(rx, ry);
+        const o = L.imageOverlay(reliefUrl(rx, ry, false), [ll(x0, y1), ll(x1, y0)], { pane: 'geo', opacity: geoOpacity, interactive: false });
+        o._rx = rx;
+        o._ry = ry;
+        o._hi = false;
+        o.addTo(map);
+        overlays.push(o);
+      }
+      L_.current.geo = overlays;
+      refresh();
+    });
+    map.on('moveend zoomend', refresh);
+    return () => {
+      alive = false;
+      map.off('moveend zoomend', refresh);
+      overlays.forEach((o) => o.remove());
+      L_.current.geo = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showGeo, cfg]);
+
+  useEffect(() => {
+    for (const o of L_.current.geo || []) o.setOpacity(geoOpacity);
+  }, [geoOpacity]);
 
   // Scene: which areas are visible with which colour, raid bosses, locations
   useEffect(() => {

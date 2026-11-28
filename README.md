@@ -8,7 +8,8 @@ Interaktywna mapa spawnów potworów Lineage 2 dla kronik od C1 do High Five.
 - lista potworów z wyszukiwarką i filtrami (poziom, typ, tylko agresywne); domyślnie widoczne są tylko zwykłe potwory
 - karta potwora: statystyki, wszystkie miejsca spawnu z liczbą sztuk, przybliżanie mapy do wybranego miejsca
 - kliknięcie w punkt lub obszar pokazuje też sumę: liczbę mobów, poziomy, EXP, SP i HP
-- **Widok 3D** widocznego fragmentu mapy: mapa jako podłoże, obszary spawnu na swojej prawdziwej wysokości (Z), więc widać piętra lochów, wieże i jaskinie; przesuwanie, obrót, pochylenie i zoom, regulacja przesadzenia wysokości i przezroczystości mapy (rzeźby terenu nie ma w danych)
+- **Teren z geodaty**: prawdziwy kształt terenu z góry (cieniowana rzeźba z geodaty L2J High Five: góry, doliny, woda, mury, drogi) jako warstwa pod spawnami, z regulacją krycia
+- **Widok 3D** widocznego fragmentu mapy: domyślnie z góry, prawdziwa wysokość terenu z geodaty (lub płaska mapa rysunkowa), obszary spawnu na swojej wysokości (Z), więc widać piętra lochów i wieże; przesuwanie, obrót, pochylenie, zoom, przesadzenie wysokości i przezroczystość podłoża
 - raid bossy oznaczone na mapie, link do widoku można udostępnić (stan w adresie URL)
 
 ## Planer trainu
@@ -35,6 +36,10 @@ npm run dev
 ```
 
 Build produkcyjny: `npm run build` (wynik w `dist/`).
+
+## Dane terenu
+
+Warstwa terenu i wysokości w 3D są generowane lokalnie z geodaty L2J High Five (pliki `XX_YY.l2j` lub `XX_YY.l2d`) do `public/geo/`: obrazy rzeźby (`hi`, `lo`) i wysokości (`h`). Surowa geodata nie jest w repozytorium.
 
 ## Stack
 
