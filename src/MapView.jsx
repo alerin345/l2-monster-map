@@ -1,26 +1,148 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { SCALE } from './chronicles.js';
-import { areaColor } from './data.js';
+import { aggregate, areaColor, fmt, territoriesNear } from './data.js';
 
 const TAG = { q: ' · Quest', c: ' · NPC', r: ' · Raid Boss' };
-
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-const raidIcon = L.divIcon({ className: 'raid-icon', html: '<span>☠</span>', iconSize: [16, 16], iconAnchor: [8, 8] });
-const locIcon = L.divIcon({ className: 'loc-icon', iconSize: [9, 9], iconAnchor: [4.5, 4.5] });
+const RAID_R = 8; // px
+const LOC_R = 4.5; // px
+const POINT_R = 4; // px, single-point spawns
+
+// Pre-rendered raid boss icon.
+const raidSprite = (() => {
+  const s = 2 * (RAID_R + 2);
+  const dpr = 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = s * dpr;
+  const x = c.getContext('2d');
+  x.scale(dpr, dpr);
+  x.beginPath();
+  x.arc(s / 2, s / 2, RAID_R, 0, Math.PI * 2);
+  x.fillStyle = '#8b0000';
+  x.fill();
+  x.lineWidth = 1.5;
+  x.strokeStyle = '#ffcf66';
+  x.stroke();
+  x.fillStyle = '#fff';
+  x.font = '9px sans-serif';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.fillText('☠', s / 2, s / 2 + 0.5);
+  return { img: c, size: s };
+})();
+
+// One canvas that draws every spawn area, raid boss and location directly, instead of
+// thousands of individual Leaflet layers. Leaflet's Canvas renderer is reused only for
+// positioning, resizing and zoom animation.
+const SpawnCanvas = L.Canvas.extend({
+  setScene(scene) {
+    this._scene = scene;
+    this._drawAll();
+  },
+  _updatePaths() {
+    this._drawAll();
+  },
+  _draw() {},
+  _redraw() {},
+  _drawAll() {
+    const ctx = this._ctx;
+    const b = this._bounds;
+    const map = this._map;
+    if (!ctx || !b || !map) return;
+    ctx.clearRect(b.min.x, b.min.y, b.max.x - b.min.x, b.max.y - b.min.y);
+    const s = this._scene;
+    if (!s) return;
+
+    // game coords -> layer point: p = (zero + g * SCALE) * 2^zoom - pixelOrigin
+    const k = Math.pow(2, map.getZoom());
+    const o = map.getPixelOrigin();
+    const a = SCALE * k;
+    const bx = s.cfg.zx * k - o.x;
+    const by = s.cfg.zy * k - o.y;
+    const vx0 = (b.min.x - bx) / a;
+    const vy0 = (b.min.y - by) / a;
+    const vx1 = (b.max.x - bx) / a;
+    const vy1 = (b.max.y - by) / a;
+    const visible = (t) => t.bbox[2] >= vx0 && t.bbox[0] <= vx1 && t.bbox[3] >= vy0 && t.bbox[1] <= vy1;
+
+    ctx.lineWidth = 1;
+    for (const [color, list] of s.groups) {
+      ctx.beginPath();
+      let any = false;
+      for (const t of list) {
+        if (!visible(t)) continue;
+        any = true;
+        if (t.poly) {
+          const xy = t.poly;
+          ctx.moveTo(xy[0] * a + bx, xy[1] * a + by);
+          for (let i = 2; i < xy.length; i += 2) ctx.lineTo(xy[i] * a + bx, xy[i + 1] * a + by);
+          ctx.closePath();
+        } else {
+          const px = t.cx * a + bx;
+          const py = t.cy * a + by;
+          ctx.moveTo(px + POINT_R, py);
+          ctx.arc(px, py, POINT_R, 0, Math.PI * 2);
+        }
+      }
+      if (!any) continue;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.22;
+      ctx.fill();
+      ctx.globalAlpha = 0.9;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // locations
+    ctx.beginPath();
+    for (const l of s.locs) {
+      const px = l.x * a + bx;
+      const py = l.y * a + by;
+      ctx.moveTo(px + LOC_R, py);
+      ctx.arc(px, py, LOC_R, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = '#4fd1ff';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+
+    // raid bosses
+    const h = raidSprite.size / 2;
+    for (const r of s.raids) {
+      const px = r.x * a + bx;
+      const py = r.y * a + by;
+      if (px < b.min.x - h || px > b.max.x + h || py < b.min.y - h || py > b.max.y + h) continue;
+      ctx.drawImage(raidSprite.img, px - h, py - h, raidSprite.size, raidSprite.size);
+    }
+  },
+});
+
+function tipRows(rows) {
+  const html = rows
+    .slice(0, 12)
+    .map((r) => `<div><b>${fmt(r.count)}×</b> ${esc(r.m.n)} <span class="tl">Lv ${r.m.lv}${TAG[r.m.k] || ''}</span></div>`)
+    .join('');
+  return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
+}
 
 export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
-  const layers = useRef({});
+  const L_ = useRef({});
+  const sceneRef = useRef(null);
   const cb = useRef({});
-  cb.current = { onPick, onSelect, onLocation };
+  cb.current = { onPick, onSelect, onLocation, index, pass };
   const cfg = chronicle.map;
+  const cfgRef = useRef(cfg);
+  cfgRef.current = cfg;
 
   const toLL = (x, y) => [-(cfg.zy + y * SCALE), cfg.zx + x * SCALE];
 
-  // Map instance
+  // Map instance, spawn canvas, hover + click handling
   useEffect(() => {
     const map = L.map(elRef.current, {
       crs: L.CRS.Simple,
@@ -29,117 +151,142 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
       zoomSnap: 0.25,
       zoomDelta: 0.5,
       wheelPxPerZoomLevel: 90,
-      preferCanvas: true,
       attributionControl: false,
+      renderer: L.canvas({ padding: 0.3 }),
     });
-    layers.current.canvas = L.canvas({ padding: 0.5, tolerance: 2 });
-    for (const k of ['terr', 'raids', 'locs', 'hl']) layers.current[k] = L.layerGroup().addTo(map);
+    map.createPane('bg').style.zIndex = 250;
+    map.createPane('spawns').style.zIndex = 350;
+    const spawns = new SpawnCanvas({ pane: 'spawns', padding: 0.3 }).addTo(map);
+    const hl = L.layerGroup().addTo(map);
+    const tip = L.tooltip({ direction: 'top', offset: [0, -10], className: 'terr-tip', opacity: 1 });
+    L_.current = { spawns, hl, tip };
     mapRef.current = map;
-    return () => map.remove();
+
+    // Finds what is under a screen point: raid boss, location or spawn areas.
+    const hitTest = (latlng) => {
+      const sc = sceneRef.current;
+      const { index, pass } = cb.current;
+      if (!sc || !index) return null;
+      const c = cfgRef.current;
+      const x = (latlng.lng - c.zx) / SCALE;
+      const y = (-latlng.lat - c.zy) / SCALE;
+      const unit = 1 / (Math.pow(2, map.getZoom()) * SCALE); // game units per screen px
+      const near = (px, py, r) => (px - x) ** 2 + (py - y) ** 2 <= (r * unit) ** 2;
+      for (let i = sc.raids.length - 1; i >= 0; i--) {
+        const r = sc.raids[i];
+        if (near(r.x, r.y, RAID_R + 1)) return { type: 'raid', m: r.m, x, y };
+      }
+      for (const l of sc.locs) if (near(l.x, l.y, LOC_R + 2)) return { type: 'loc', loc: l, x, y };
+      const terr = territoriesNear(index, x, y, (POINT_R + 1) * unit).filter((t) => sc.vis.has(t));
+      return { type: 'area', terr, rows: terr.length ? aggregate(terr, pass) : [], x, y, unit };
+    };
+
+    let raf = 0;
+    let lastEvt = null;
+    let lastKey = '';
+    const onMove = (e) => {
+      lastEvt = e;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const h = hitTest(lastEvt.latlng);
+        let html = '';
+        let key = '';
+        if (h?.type === 'raid') {
+          key = 'r' + h.m.id;
+          html = `<b>${esc(h.m.n)}</b> <span class="tl">Raid Boss · Lv ${h.m.lv}</span>`;
+        } else if (h?.type === 'loc') {
+          key = 'l' + h.loc.n;
+          html = `<b>${esc(h.loc.n)}</b>${h.loc.lv ? ` <span class="tl">Lv ${esc(h.loc.lv)}</span>` : ''}`;
+        } else if (h?.rows.length) {
+          key = 'a' + h.terr.map((t) => t.id).join(',');
+          html = key === lastKey ? null : tipRows(h.rows);
+        }
+        map.getContainer().style.cursor = key ? 'pointer' : '';
+        if (!key) {
+          if (lastKey) tip.remove();
+          lastKey = '';
+          return;
+        }
+        if (html !== null && key !== lastKey) tip.setContent(html);
+        tip.setLatLng(lastEvt.latlng);
+        if (!map.hasLayer(tip)) tip.addTo(map);
+        lastKey = key;
+      });
+    };
+    const onOut = () => {
+      tip.remove();
+      lastKey = '';
+    };
+    const onClick = (e) => {
+      const h = hitTest(e.latlng);
+      if (!h) return;
+      if (h.type === 'raid') cb.current.onSelect(h.m.id);
+      else if (h.type === 'loc') cb.current.onLocation(h.loc);
+      else cb.current.onPick({ x: h.x, y: h.y, radius: (POINT_R + 1) * h.unit });
+    };
+    map.on('mousemove', onMove);
+    map.on('mouseout zoomstart movestart', onOut);
+    map.on('click', onClick);
+    return () => {
+      cancelAnimationFrame(raf);
+      map.remove();
+    };
   }, []);
 
-  // Background image + click handler (depend on map calibration)
+  // Background image (depends on map calibration)
   useEffect(() => {
     const map = mapRef.current;
     const bounds = [[-cfg.h, 0], [0, cfg.w]];
-    layers.current.img?.remove();
-    layers.current.img = L.imageOverlay(cfg.img, bounds).addTo(map);
-    layers.current.img.bringToBack();
+    L_.current.img?.remove();
+    L_.current.img = L.imageOverlay(cfg.img, bounds, { pane: 'bg' }).addTo(map);
     map.setMaxBounds(L.latLngBounds(bounds).pad(0.25));
     map.fitBounds(bounds);
-    const onClick = (e) => {
-      const x = (e.latlng.lng - cfg.zx) / SCALE;
-      const y = (-e.latlng.lat - cfg.zy) / SCALE;
-      const radius = 4 / Math.pow(2, map.getZoom()) / SCALE; // ~4 screen px
-      cb.current.onPick({ x, y, radius });
-    };
-    map.on('click', onClick);
-    return () => map.off('click', onClick);
   }, [cfg]);
 
-  // Spawn territories
+  // Scene: which areas are visible with which colour, raid bosses, locations
   useEffect(() => {
-    const g = layers.current.terr;
-    g.clearLayers();
-    if (!index) return;
-    const renderer = layers.current.canvas;
-    for (const t of index.territories) {
-      const vis = t.entries.filter((e) => pass(e.m));
-      if (!vis.length) continue;
-      const color = areaColor(vis);
-      const tip = () => {
-        const rows = vis
-          .slice()
-          .sort((a, b) => a.m.lv - b.m.lv)
-          .slice(0, 12)
-          .map((e) => `<div><b>${e.c}×</b> ${esc(e.m.n)} <span class="tl">Lv ${e.m.lv}${TAG[e.m.k] || ''}</span></div>`)
-          .join('');
-        const more = vis.length > 12 ? `<div class="tl">+${vis.length - 12} więcej…</div>` : '';
-        return rows + more;
-      };
-      const layer = t.poly
-        ? L.polygon(t.poly.map(([x, y]) => toLL(x, y)), {
-            renderer,
-            color,
-            weight: 1,
-            opacity: 0.9,
-            fillColor: color,
-            fillOpacity: 0.22,
-          })
-        : L.circleMarker(toLL(t.cx, t.cy), { renderer, radius: 4, color, weight: 1, fillColor: color, fillOpacity: 0.7 });
-      layer.bindTooltip(tip, { sticky: true, className: 'terr-tip', direction: 'top', offset: [0, -8] });
-      g.addLayer(layer);
+    if (!index) {
+      sceneRef.current = null;
+      L_.current.spawns.setScene(null);
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, pass]);
-
-  // Raid boss markers
-  useEffect(() => {
-    const g = layers.current.raids;
-    g.clearLayers();
-    if (!index) return;
+    const groups = new Map();
+    const vis = new Set();
+    for (const t of index.territories) {
+      const entries = t.entries.filter((e) => pass(e.m));
+      if (!entries.length) continue;
+      vis.add(t);
+      const color = areaColor(entries);
+      let g = groups.get(color);
+      if (!g) groups.set(color, (g = []));
+      g.push(t);
+    }
+    const raids = [];
     for (const m of index.monsters) {
       if (m.k !== 'r' || !pass(m)) continue;
-      const pos = m.spots.length ? [m.spots[0][0], m.spots[0][1]] : [m.terr[0].cx, m.terr[0].cy];
-      const mk = L.marker(toLL(...pos), { icon: raidIcon, zIndexOffset: 500 });
-      mk.bindTooltip(`<b>${esc(m.n)}</b> <span class="tl">Raid Boss · Lv ${m.lv}</span>`, { direction: 'top', offset: [0, -10] });
-      mk.on('click', (e) => {
-        L.DomEvent.stopPropagation(e);
-        cb.current.onSelect(m.id);
-      });
-      g.addLayer(mk);
+      const [x, y] = m.spots.length ? m.spots[0] : [m.terr[0].cx, m.terr[0].cy];
+      raids.push({ m, x, y });
     }
+    const scene = { cfg, groups, vis, raids, locs: index.locations };
+    sceneRef.current = scene;
+    L_.current.spawns.setScene(scene);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, pass]);
-
-  // Hunting-zone locations
-  useEffect(() => {
-    const g = layers.current.locs;
-    g.clearLayers();
-    if (!index) return;
-    for (const loc of index.locations) {
-      const mk = L.marker(toLL(loc.x, loc.y), { icon: locIcon, zIndexOffset: 200 });
-      mk.bindTooltip(`<b>${esc(loc.n)}</b>${loc.lv ? ` <span class="tl">Lv ${esc(loc.lv)}</span>` : ''}`, {
-        direction: 'top',
-        offset: [0, -6],
-      });
-      mk.on('click', (e) => {
-        L.DomEvent.stopPropagation(e);
-        cb.current.onLocation(loc);
-      });
-      g.addLayer(mk);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index]);
 
   // Highlights: selected monster and clicked area
   useEffect(() => {
-    const g = layers.current.hl;
+    const g = L_.current.hl;
     g.clearLayers();
     if (!index) return;
+    const polyLL = (xy) => {
+      const out = [];
+      for (let i = 0; i < xy.length; i += 2) out.push(toLL(xy[i], xy[i + 1]));
+      return out;
+    };
     const outline = (t, color) =>
       t.poly
-        ? L.polygon(t.poly.map(([x, y]) => toLL(x, y)), { color, weight: 3, fillOpacity: 0.08, interactive: false })
+        ? L.polygon(polyLL(t.poly), { color, weight: 3, fillOpacity: 0.08, interactive: false })
         : L.circleMarker(toLL(t.cx, t.cy), { color, weight: 3, radius: 7, fillOpacity: 0.3, interactive: false });
     if (query) {
       for (const t of query.territories) g.addLayer(outline(t, '#4fd1ff'));
@@ -152,9 +299,10 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
       for (const t of m.terr) g.addLayer(outline(t, '#ffd54a'));
       for (const [x, y, ch] of m.spots) {
         g.addLayer(
-          L.circleMarker(toLL(x, y), { radius: 5, color: '#000', weight: 1, fillColor: '#ffd54a', fillOpacity: 1 }).bindTooltip(
-            `Możliwy punkt spawnu: ${ch}%`,
-          ),
+          L.circleMarker(toLL(x, y), { radius: 5, color: '#000', weight: 1, fillColor: '#ffd54a', fillOpacity: 1, interactive: false }),
+        );
+        g.addLayer(
+          L.marker(toLL(x, y), { icon: L.divIcon({ className: 'spot-label', html: `${ch}%`, iconSize: [36, 14], iconAnchor: [-6, 7] }), interactive: false }),
         );
       }
     }
@@ -165,9 +313,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
   useEffect(() => {
     if (!focus || !focus.terr.length) return;
     const pts = [];
-    for (const t of focus.terr) {
-      pts.push(toLL(t.bbox[0], t.bbox[1]), toLL(t.bbox[2], t.bbox[3]));
-    }
+    for (const t of focus.terr) pts.push(toLL(t.bbox[0], t.bbox[1]), toLL(t.bbox[2], t.bbox[3]));
     mapRef.current.flyToBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 1, duration: 0.6 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);

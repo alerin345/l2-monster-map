@@ -1,6 +1,6 @@
 const cache = new Map();
 
-export async function loadChronicle(id) {
+export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
   const p = fetch(`/data/${id}.json`)
     .then((r) => {
@@ -11,16 +11,6 @@ export async function loadChronicle(id) {
   cache.set(id, p);
   p.catch(() => cache.delete(id));
   return p;
-}
-
-function centroid(poly) {
-  let x = 0;
-  let y = 0;
-  for (const [px, py] of poly) {
-    x += px;
-    y += py;
-  }
-  return [x / poly.length, y / poly.length];
 }
 
 const NPC_RACES = new Set(['castle_guard', 'mercenary']);
@@ -34,78 +24,113 @@ function classify(m) {
   return m.k;
 }
 
-// Groups spawns by shared territory so one area on the map lists every monster living there.
+const CELL = 4096; // spatial grid cell size in game units
+
+// Builds the in-memory index from the compact v2 file (see scripts/compact.mjs).
 export function buildIndex(raw) {
-  const monsters = raw.monsters;
-  const byId = new Map();
-  const terr = new Map();
-
-  const getTerr = (key, make) => {
-    let t = terr.get(key);
-    if (!t) {
-      t = make();
-      t.id = terr.size;
-      t.entries = [];
-      terr.set(key, t);
-    }
-    return t;
-  };
-
-  for (const m of monsters) {
-    m.k = classify(m);
-    m.total = 0;
-    m.terr = [];
-    m.spots = [];
-    byId.set(m.id, m);
-    for (const s of m.s) {
-      m.total += s.c;
-      let t;
-      if (s.a && s.a.length >= 3) {
-        t = getTerr(s.a.join(';'), () => {
-          const xs = s.a.map((p) => p[0]);
-          const ys = s.a.map((p) => p[1]);
-          const [cx, cy] = centroid(s.a);
-          return {
-            poly: s.a,
-            cx,
-            cy,
-            bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-          };
-        });
-      } else {
-        const [x, y] = s.p ? s.p[0] : s.a[0];
-        t = getTerr(`p:${x},${y}`, () => ({ poly: null, cx: x, cy: y, bbox: [x, y, x, y] }));
+  const territories = raw.areas.map((enc, id) => {
+    const n = enc.length / 2;
+    const xy = new Float64Array(enc.length);
+    let x = enc[0];
+    let y = enc[1];
+    let x0 = x;
+    let y0 = y;
+    let x1 = x;
+    let y1 = y;
+    let sx = 0;
+    let sy = 0;
+    for (let i = 0; i < n; i++) {
+      if (i) {
+        x += enc[i * 2];
+        y += enc[i * 2 + 1];
       }
-      t.entries.push({ m, c: s.c });
-      m.terr.push(t);
-      if (s.p) for (const [x, y, ch] of s.p) m.spots.push([x, y, ch]);
+      xy[i * 2] = x;
+      xy[i * 2 + 1] = y;
+      sx += x;
+      sy += y;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    return { id, poly: n >= 3 ? xy : null, cx: sx / n, cy: sy / n, bbox: [x0, y0, x1, y1], entries: [] };
+  });
+
+  const byId = new Map();
+  const monsters = raw.monsters.map(([id, n, t, lv, k, r, ag, hp, xp, sp, spawns]) => {
+    const m = { id, n, t, lv, k, r, ag, hp, xp, sp, total: 0, s: [], terr: [], spots: [] };
+    m.k = classify(m);
+    for (const [ai, c, pts] of spawns) {
+      const ter = territories[ai];
+      const p = [];
+      if (pts) for (let i = 0; i < pts.length; i += 3) p.push([pts[i], pts[i + 1], pts[i + 2]]);
+      m.total += c;
+      m.s.push({ c, t: ter, p });
+      m.terr.push(ter);
+      m.spots.push(...p);
+      ter.entries.push({ m, c });
+    }
+    m.lname = n.toLowerCase();
+    m.ltitle = t.toLowerCase();
+    byId.set(id, m);
+    return m;
+  });
+
+  // Spatial grid for fast hover / click lookups.
+  const grid = new Map();
+  for (const t of territories) {
+    const [x0, y0, x1, y1] = t.bbox;
+    for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++) {
+      for (let gy = Math.floor(y0 / CELL); gy <= Math.floor(y1 / CELL); gy++) {
+        const key = gx * 100000 + gy;
+        let cell = grid.get(key);
+        if (!cell) grid.set(key, (cell = []));
+        cell.push(t);
+      }
     }
   }
 
-  return { chronicle: raw.chronicle, monsters, byId, territories: [...terr.values()], locations: raw.locations };
+  const locations = raw.locations.map(([n, x, y, lv]) => ({ n, x, y, lv }));
+  return { chronicle: raw.chronicle, monsters, byId, territories, locations, grid };
 }
 
-export function pointInPoly(x, y, poly) {
+export function pointInPoly(x, y, xy) {
   let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
+  const n = xy.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = xy[i * 2];
+    const yi = xy[i * 2 + 1];
+    const xj = xy[j * 2];
+    const yj = xy[j * 2 + 1];
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
 }
 
 // Territories that contain the point, or whose centre lies within `radius` game units.
-export function territoriesNear(territories, x, y, radius) {
+export function territoriesNear(index, x, y, radius) {
   const r2 = radius * radius;
-  return territories.filter((t) => {
-    const dx = t.cx - x;
-    const dy = t.cy - y;
-    if (dx * dx + dy * dy <= r2) return true;
-    if (!t.poly) return false;
-    const [x0, y0, x1, y1] = t.bbox;
-    return x >= x0 && x <= x1 && y >= y0 && y <= y1 && pointInPoly(x, y, t.poly);
-  });
+  const out = new Set();
+  const reach = Math.max(radius, 1);
+  for (let gx = Math.floor((x - reach) / CELL); gx <= Math.floor((x + reach) / CELL); gx++) {
+    for (let gy = Math.floor((y - reach) / CELL); gy <= Math.floor((y + reach) / CELL); gy++) {
+      const cell = index.grid.get(gx * 100000 + gy);
+      if (!cell) continue;
+      for (const t of cell) {
+        if (out.has(t)) continue;
+        const dx = t.cx - x;
+        const dy = t.cy - y;
+        if (dx * dx + dy * dy <= r2) {
+          out.add(t);
+          continue;
+        }
+        if (!t.poly) continue;
+        const [x0, y0, x1, y1] = t.bbox;
+        if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && pointInPoly(x, y, t.poly)) out.add(t);
+      }
+    }
+  }
+  return [...out];
 }
 
 // Sums spawn counts per monster across the given territories.
@@ -130,14 +155,16 @@ export function makeFilter({ q, minLv, maxLv, kinds, aggroOnly }) {
     m.lv <= maxLv &&
     kinds[m.k] &&
     (!aggroOnly || m.ag) &&
-    (!needle || m.n.toLowerCase().includes(needle) || (m.t && m.t.toLowerCase().includes(needle)));
+    (!needle || m.lname.includes(needle) || m.ltitle.includes(needle));
 }
 
-export function levelColor(lv) {
+const LEVEL_COLORS = Array.from({ length: 100 }, (_, lv) => {
   if (lv >= 80) return 'hsl(285, 70%, 60%)';
   const hue = 120 - Math.min(1, Math.max(0, (lv - 1) / 78)) * 120;
-  return `hsl(${hue}, 80%, 50%)`;
-}
+  return `hsl(${hue.toFixed(0)}, 80%, 50%)`;
+});
+
+export const levelColor = (lv) => LEVEL_COLORS[Math.min(99, Math.max(0, lv | 0))];
 
 export const KIND_LABEL = { n: 'Potwór', r: 'Raid Boss', m: 'Minion / Raid Fighter', q: 'Quest Monster', c: 'NPC' };
 

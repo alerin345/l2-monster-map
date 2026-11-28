@@ -105,8 +105,8 @@ function MonsterDetails({ m, index, focusTerr, back }) {
               {where || 'Obszar ' + (i + 1)}
               <span className="title">
                 {' '}
-                ({Math.round(t.cx)}, {Math.round(t.cy)}){s.p && !s.a ? ' · stały punkt' : ''}
-                {s.p && s.a ? ` · ${s.p.length} możliwe punkty` : ''}
+                ({Math.round(t.cx)}, {Math.round(t.cy)}){!t.poly && s.p.length ? ' · stały punkt' : ''}
+                {t.poly && s.p.length ? ` · ${s.p.length} możliwe punkty` : ''}
               </span>
             </span>
             <span className="go">pokaż →</span>

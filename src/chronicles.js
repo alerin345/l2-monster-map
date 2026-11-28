@@ -5,7 +5,7 @@ const IMG = "/maps/";
 const MAPS = {
   c4: { img: IMG + 'c4.jpg', w: 1812, h: 2620, zx: 655, zy: 1303 },
   interlude: { img: IMG + 'interlude.jpg', w: 1812, h: 2620, zx: 655, zy: 1303 },
-  kamael: { img: IMG + 'kamael.png', w: 1812, h: 2620, zx: 655, zy: 1303 },
+  kamael: { img: IMG + 'kamael.jpg', w: 1812, h: 2620, zx: 655, zy: 1303 },
   // freya.jpg = 818px Gracia strip on the left + the Gracia Final map
   freya: { img: IMG + 'freya.jpg', w: 2796, h: 2620, zx: 1627, zy: 1303 },
 };

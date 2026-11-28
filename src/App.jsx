@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import MapView from './MapView.jsx';
 import Sidebar from './Sidebar.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
@@ -62,7 +62,9 @@ export default function App() {
     if (index && selected && !index.byId.has(selected)) setSelected(null);
   }, [index, selected]);
 
-  const pass = useMemo(() => makeFilter(filters), [filters]);
+  // Typing in the search box stays responsive; the map and list catch up a moment later.
+  const deferredFilters = useDeferredValue(filters);
+  const pass = useMemo(() => makeFilter(deferredFilters), [deferredFilters]);
 
   const selectMonster = useCallback(
     (id, fly = true) => {
@@ -77,7 +79,7 @@ export default function App() {
   const onPick = useCallback(
     ({ x, y, radius }) => {
       if (!index) return;
-      const terr = territoriesNear(index.territories, x, y, radius);
+      const terr = territoriesNear(index, x, y, radius);
       setSelected(null);
       setPanelOpen(true);
       setQuery({ x, y, title: 'Wybrany punkt na mapie', territories: terr });
@@ -88,7 +90,7 @@ export default function App() {
   const onLocation = useCallback(
     (loc) => {
       if (!index) return;
-      const terr = territoriesNear(index.territories, loc.x, loc.y, 7000);
+      const terr = territoriesNear(index, loc.x, loc.y, 7000);
       setSelected(null);
       setPanelOpen(true);
       setQuery({ x: loc.x, y: loc.y, title: loc.n, lv: loc.lv, territories: terr });
