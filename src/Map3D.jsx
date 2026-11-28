@@ -1,0 +1,378 @@
+// 3D view of the visible part of the map: the map image is the ground and every spawn
+// area is a slab floating at its real height (Z), so dungeon floors, towers and caves
+// show up as layers. Real terrain relief is not available in the data.
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { SCALE } from './chronicles.js';
+import { aggregate, areaColor, fmt } from './data.js';
+
+const U = 100; // game units per scene unit
+const SLAB = 1.2; // slab thickness in scene units
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+function median(a) {
+  if (!a.length) return 0;
+  const s = [...a].sort((x, y) => x - y);
+  return s[s.length >> 1];
+}
+
+// Crops the region out of the world map image into a texture.
+function regionTexture(cfg, b, onReady) {
+  const img = new Image();
+  img.onload = () => {
+    const px0 = cfg.zx + b[0] * SCALE;
+    const py0 = cfg.zy + b[1] * SCALE;
+    const pw = (b[2] - b[0]) * SCALE;
+    const ph = (b[3] - b[1]) * SCALE;
+    const k = Math.min(8, 2048 / Math.max(pw, ph));
+    const c = document.createElement('canvas');
+    c.width = Math.max(2, Math.round(pw * k));
+    c.height = Math.max(2, Math.round(ph * k));
+    const x = c.getContext('2d');
+    x.fillStyle = '#d9cfb8';
+    x.fillRect(0, 0, c.width, c.height);
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(img, px0, py0, pw, ph, 0, 0, c.width, c.height);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    onReady(t);
+  };
+  img.src = cfg.img;
+}
+
+function label(text) {
+  const c = document.createElement('canvas');
+  const x = c.getContext('2d');
+  const font = 'bold 28px sans-serif';
+  x.font = font;
+  const w = Math.ceil(x.measureText(text).width) + 16;
+  c.width = w;
+  c.height = 40;
+  x.font = font;
+  x.textBaseline = 'middle';
+  x.lineWidth = 6;
+  x.strokeStyle = 'rgba(0,0,0,0.85)';
+  x.strokeText(text, 8, 20);
+  x.fillStyle = '#ffe9a8';
+  x.fillText(text, 8, 20);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.userData.aspect = w / 40;
+  s.renderOrder = 10;
+  return s;
+}
+
+export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection, title, onClose }) {
+  const hostRef = useRef(null);
+  const tipRef = useRef(null);
+  const apiRef = useRef({});
+  const [exag, setExag] = useState(2);
+  const [opacity, setOpacity] = useState(0.85);
+  const [stats, setStats] = useState(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    const [bx0, by0, bx1, by1] = bbox;
+    const cx = (bx0 + bx1) / 2;
+    const cy = (by0 + by1) / 2;
+    const sx = (gx) => (gx - cx) / U;
+    const sz = (gy) => (gy - cy) / U;
+
+    // spawn areas in the region that pass the filters
+    const areas = [];
+    for (const t of index.territories) {
+      const [x0, y0, x1, y1] = t.bbox;
+      if (x1 < bx0 || x0 > bx1 || y1 < by0 || y0 > by1) continue;
+      const vis = t.entries.filter((e) => pass(e.m));
+      if (vis.length) areas.push({ t, vis });
+    }
+    const z0 = median(areas.map((a) => a.t.z));
+    const sy = (gz) => (gz - z0) / U;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    renderer.setSize(host.clientWidth, host.clientHeight);
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0d0b09');
+    scene.add(new THREE.HemisphereLight(0xfff4e0, 0x202030, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    sun.position.set(-1, 2, -0.5);
+    scene.add(sun);
+
+    const w = (bx1 - bx0) / U;
+    const h = (by1 - by0) / U;
+    const span = Math.max(w, h);
+
+    // ground: the map image
+    const groundMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(w, h), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.renderOrder = -1;
+    scene.add(ground);
+    regionTexture(cfg, bbox, (t) => {
+      groundMat.map = t;
+      groundMat.needsUpdate = true;
+    });
+
+    // everything with a height goes into `lift`, scaled vertically by the exaggeration
+    const lift = new THREE.Group();
+    lift.scale.y = exag;
+    scene.add(lift);
+
+    // spawn slabs, merged per colour; ranges map triangles back to areas for hover
+    const byColor = new Map();
+    for (const a of areas) {
+      const color = areaColor(a.vis);
+      let g = byColor.get(color);
+      if (!g) byColor.set(color, (g = []));
+      g.push(a);
+    }
+    const pickables = [];
+    for (const [color, list] of byColor) {
+      const geos = [];
+      const ranges = [];
+      let tri = 0;
+      const lines = [];
+      for (const a of list) {
+        const t = a.t;
+        let geo;
+        const top = sy(t.z);
+        if (t.poly) {
+          const shape = new THREE.Shape();
+          for (let i = 0; i < t.poly.length; i += 2) {
+            const X = sx(t.poly[i]);
+            const Z = sz(t.poly[i + 1]);
+            if (i === 0) shape.moveTo(X, Z);
+            else shape.lineTo(X, Z);
+            lines.push(X, top, Z);
+            const j = (i + 2) % t.poly.length;
+            lines.push(sx(t.poly[j]), top, sz(t.poly[j + 1]));
+          }
+          geo = new THREE.ExtrudeGeometry(shape, { depth: SLAB, bevelEnabled: false });
+          geo.rotateX(Math.PI / 2); // shape (x, y) -> (x, 0, y), extrusion goes down
+          geo.translate(0, top, 0);
+        } else {
+          geo = new THREE.CylinderGeometry(1.5, 1.5, SLAB, 10);
+          geo.translate(sx(t.cx), top - SLAB / 2, sz(t.cy));
+        }
+        geo = geo.index ? geo.toNonIndexed() : geo;
+        geo.deleteAttribute('uv');
+        const n = geo.attributes.position.count / 3;
+        ranges.push([tri, a]);
+        tri += n;
+        geos.push(geo);
+      }
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      const mesh = new THREE.Mesh(
+        merged,
+        new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }),
+      );
+      mesh.userData.ranges = ranges;
+      lift.add(mesh);
+      pickables.push(mesh);
+      if (lines.length) {
+        const lg = new THREE.BufferGeometry();
+        lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+        lift.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color })));
+      }
+    }
+
+    // selected areas
+    const selLines = [];
+    for (const t of selection || []) {
+      if (!t.poly) continue;
+      const top = sy(t.z) + 0.05;
+      for (let i = 0; i < t.poly.length; i += 2) {
+        const j = (i + 2) % t.poly.length;
+        selLines.push(sx(t.poly[i]), top, sz(t.poly[i + 1]), sx(t.poly[j]), top, sz(t.poly[j + 1]));
+      }
+    }
+    if (selLines.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(selLines, 3));
+      lift.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff4fd8 })));
+    }
+
+    // train route
+    if (route?.length > 1) {
+      const y = sy(routeZ ?? z0) + 0.3;
+      const pts = route.map(([x, yy]) => new THREE.Vector3(sx(x), y, sz(yy)));
+      lift.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x3dff8a })));
+      const end = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffd54a }));
+      end.position.copy(pts[pts.length - 1]);
+      lift.add(end);
+    }
+
+    // raid bosses
+    for (const m of index.monsters) {
+      if (m.k !== 'r' || !pass(m)) continue;
+      const [x, y] = m.spots.length ? m.spots[0] : [m.terr[0].cx, m.terr[0].cy];
+      if (x < bx0 || x > bx1 || y < by0 || y > by1) continue;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3, 12), new THREE.MeshLambertMaterial({ color: 0xc0392b }));
+      cone.rotation.x = Math.PI;
+      cone.position.set(sx(x), sy(m.terr[0].z) + 2, sz(y));
+      lift.add(cone);
+    }
+
+    // location names (on the ground)
+    const labels = [];
+    for (const l of index.locations) {
+      if (l.x < bx0 || l.x > bx1 || l.y < by0 || l.y > by1) continue;
+      const s = label(l.n);
+      s.position.set(sx(l.x), 0.5, sz(l.y));
+      scene.add(s);
+      labels.push(s);
+      if (labels.length > 80) break;
+    }
+
+    // camera
+    const camera = new THREE.PerspectiveCamera(45, host.clientWidth / host.clientHeight, 0.1, span * 20 + 1000);
+    camera.position.set(0, span * 0.75, span * 0.6);
+    const controls = new MapControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
+    controls.maxPolarAngle = Math.PI * 0.95; // allow looking from below at underground layers
+    controls.minDistance = 3;
+    controls.maxDistance = span * 4 + 50;
+    controls.zoomToCursor = true;
+    controls.target.set(0, 0, 0);
+    controls.update();
+
+    // hover
+    const ray = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let hoverEvt = null;
+    const onMove = (e) => {
+      hoverEvt = e;
+    };
+    const onLeave = () => {
+      hoverEvt = null;
+      if (tipRef.current) tipRef.current.style.display = 'none';
+    };
+    renderer.domElement.addEventListener('pointermove', onMove);
+    renderer.domElement.addEventListener('pointerleave', onLeave);
+    let lastHover = null;
+    const doHover = () => {
+      const e = hoverEvt;
+      hoverEvt = null;
+      if (!e || !tipRef.current) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(mouse, camera);
+      const hit = ray.intersectObjects(pickables, false)[0];
+      const tip = tipRef.current;
+      if (!hit) {
+        tip.style.display = 'none';
+        lastHover = null;
+        return;
+      }
+      const ranges = hit.object.userData.ranges;
+      let lo = 0;
+      let hi = ranges.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (ranges[mid][0] <= hit.faceIndex) lo = mid;
+        else hi = mid - 1;
+      }
+      const a = ranges[lo][1];
+      if (a !== lastHover) {
+        const rows = aggregate([a.t], pass);
+        tip.innerHTML =
+          `<div class="tl">Z ${fmt(Math.round(a.t.z))}</div>` +
+          rows
+            .slice(0, 10)
+            .map((x) => `<div><b>${fmt(x.count)}×</b> ${esc(x.m.n)} <span class="tl">Lv ${x.m.lv}${x.m.ag ? '' : ' · pasywny'}</span></div>`)
+            .join('');
+        lastHover = a;
+      }
+      tip.style.display = 'block';
+      tip.style.left = e.clientX - r.left + 14 + 'px';
+      tip.style.top = e.clientY - r.top + 14 + 'px';
+    };
+
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      controls.update();
+      const dist = camera.position.distanceTo(controls.target);
+      for (const s of labels) s.scale.set(dist * 0.03 * s.userData.aspect, dist * 0.03, 1);
+      doHover();
+      renderer.render(scene, camera);
+    };
+    tick();
+
+    const onResize = () => {
+      camera.aspect = host.clientWidth / host.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(host.clientWidth, host.clientHeight);
+    };
+    const ro = new ResizeObserver(onResize);
+    ro.observe(host);
+
+    apiRef.current = { lift, groundMat };
+    const zs = areas.map((a) => a.t.z);
+    setStats({ areas: areas.length, zMin: zs.length ? Math.min(...zs) : 0, zMax: zs.length ? Math.max(...zs) : 0, z0 });
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      controls.dispose();
+      renderer.domElement.removeEventListener('pointermove', onMove);
+      renderer.domElement.removeEventListener('pointerleave', onLeave);
+      scene.traverse((o) => {
+        o.geometry?.dispose();
+        if (o.material) {
+          o.material.map?.dispose();
+          o.material.dispose();
+        }
+      });
+      renderer.dispose();
+      host.removeChild(renderer.domElement);
+    };
+    // the scene is rebuilt only when the region or data change; sliders update it in place
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg, index, pass, bbox, route, routeZ, selection]);
+
+  useEffect(() => {
+    if (apiRef.current.lift) apiRef.current.lift.scale.y = exag;
+  }, [exag]);
+  useEffect(() => {
+    if (apiRef.current.groundMat) apiRef.current.groundMat.opacity = opacity;
+  }, [opacity]);
+
+  return (
+    <div className="map3d">
+      <div ref={hostRef} className="map3d-canvas" />
+      <div ref={tipRef} className="map3d-tip" />
+      <div className="map3d-bar">
+        <b>Widok 3D{title ? ` · ${title}` : ''}</b>
+        <label>
+          Wysokość ×{exag}
+          <input type="range" min="1" max="8" step="0.5" value={exag} onChange={(e) => setExag(+e.target.value)} />
+        </label>
+        <label>
+          Mapa
+          <input type="range" min="0" max="1" step="0.05" value={opacity} onChange={(e) => setOpacity(+e.target.value)} />
+        </label>
+        <button onClick={onClose}>Zamknij 3D</button>
+      </div>
+      <div className="map3d-help">
+        Lewy przycisk: przesuwanie · prawy: obrót i pochylenie · kółko: zoom
+        {stats && (
+          <>
+            {' '}
+            · {stats.areas} obszarów, Z od {fmt(Math.round(stats.zMin))} do {fmt(Math.round(stats.zMax))} (mapa na Z {fmt(Math.round(stats.z0))})
+          </>
+        )}
+        <br />
+        Rzeźba terenu nie jest dostępna w danych: obszary spawnu wiszą na swojej prawdziwej wysokości nad płaską mapą.
+      </div>
+    </div>
+  );
+}

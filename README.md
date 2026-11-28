@@ -7,6 +7,8 @@ Interaktywna mapa spawnów potworów Lineage 2 dla kronik od C1 do High Five.
 - kliknięcie w obszar lub lokację pokazuje, jakie potwory się tam respawnują i ile sztuk naraz
 - lista potworów z wyszukiwarką i filtrami (poziom, typ, tylko agresywne); domyślnie widoczne są tylko zwykłe potwory
 - karta potwora: statystyki, wszystkie miejsca spawnu z liczbą sztuk, przybliżanie mapy do wybranego miejsca
+- kliknięcie w punkt lub obszar pokazuje też sumę: liczbę mobów, poziomy, EXP, SP i HP
+- **Widok 3D** widocznego fragmentu mapy: mapa jako podłoże, obszary spawnu na swojej prawdziwej wysokości (Z), więc widać piętra lochów, wieże i jaskinie; przesuwanie, obrót, pochylenie i zoom, regulacja przesadzenia wysokości i przezroczystości mapy (rzeźby terenu nie ma w danych)
 - raid bossy oznaczone na mapie, link do widoku można udostępnić (stan w adresie URL)
 
 ## Planer trainu
@@ -36,6 +38,6 @@ Build produkcyjny: `npm run build` (wynik w `dist/`).
 
 ## Stack
 
-React 18, Vite, Leaflet (`CRS.Simple` z obrazem mapy jako tłem). Dane są statycznymi plikami JSON w `public/data/`, jeden na kronikę.
+React 18, Vite, Leaflet (`CRS.Simple` z obrazem mapy jako tłem), three.js w widoku 3D (ładowany dopiero po otwarciu widoku). Dane są statycznymi plikami JSON w `public/data/`, jeden na kronikę.
 
 Projekt fanowski, niezwiązany z NCSoft.

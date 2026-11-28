@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView.jsx';
 import Sidebar from './Sidebar.jsx';
 import TrainPanel from './TrainPanel.jsx';
@@ -6,6 +6,10 @@ import { CHRONICLES, byId } from './chronicles.js';
 import { aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
 import { DEFAULT_TRAIN, buildSamples, evaluateRoute, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
 import { loadSettings, saveSettings } from './storage.js';
+import { nearestLocationName } from './train.js';
+
+// three.js is loaded only when the 3D view is opened
+const Map3D = lazy(() => import('./Map3D.jsx'));
 
 const saved = loadSettings();
 
@@ -42,6 +46,7 @@ export default function App() {
   const [optimizing, setOptimizing] = useState(false);
   const [optResult, setOptResult] = useState(null);
   const [selArea, setSelArea] = useState(() => new Set()); // selected spawn area ids
+  const [view3d, setView3d] = useState(null); // region shown in 3D, game coordinates
   const viewRef = useRef(null); // visible part of the map in game coordinates
 
   // Remember chronicle, level range and train settings.
@@ -64,6 +69,7 @@ export default function App() {
     setQuery(null);
     setRoute(NO_ROUTE);
     setSelArea(new Set());
+    setView3d(null);
     loadChronicle(chronicleId)
       .then((ix) => alive && setIndex(ix))
       .catch((e) => alive && setError(e.message));
@@ -292,6 +298,26 @@ export default function App() {
         />
         {!index && !error && <div className="loading">Wczytywanie danych {chronicle.name}…</div>}
         {train && drawing && <div className="loading">Rysowanie trasy: klikaj kolejne punkty na mapie</div>}
+        {index && (
+          <button className="view3d-btn" onClick={() => viewRef.current && setView3d([...viewRef.current])} title="Widok 3D widocznego fragmentu mapy">
+            Widok 3D
+          </button>
+        )}
+        {view3d && index && (
+          <Suspense fallback={<div className="loading">Ładowanie widoku 3D…</div>}>
+            <Map3D
+              cfg={chronicle.map}
+              index={index}
+              pass={pass}
+              bbox={view3d}
+              route={train && route.path.length > 1 ? route.path : null}
+              routeZ={route.z}
+              selection={selList}
+              title={nearestLocationName(index.locations, (view3d[0] + view3d[2]) / 2, (view3d[1] + view3d[3]) / 2)}
+              onClose={() => setView3d(null)}
+            />
+          </Suspense>
+        )}
         <button className="panel-toggle" onClick={() => setPanelOpen((o) => !o)}>
           {panelOpen ? 'Ukryj panel' : 'Pokaż panel'}
         </button>
