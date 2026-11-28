@@ -11,7 +11,7 @@ function readHash() {
   return { c, m };
 }
 
-const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, kinds: { n: true, r: true, m: true }, aggroOnly: false };
+const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, kinds: { n: true, r: true, m: true, q: false, c: false }, aggroOnly: false };
 
 export default function App() {
   const initial = useMemo(readHash, []);

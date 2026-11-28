@@ -32,6 +32,8 @@ function MonsterRow({ m, count, onClick, active }) {
         {m.k === 'r' && <span className="raid-dot">☠ </span>}
         {m.n}
         {m.t && <span className="title"> · {m.t}</span>}
+        {m.k === 'q' && <span className="tag tag-q">Quest</span>}
+        {m.k === 'c' && <span className="tag tag-c">NPC</span>}
         {m.ag ? <span className="aggro" title="Agresywny">!</span> : null}
       </span>
       <span className="count" title="Liczba jednocześnie respawnujących się sztuk">
@@ -198,7 +200,7 @@ export default function Sidebar(props) {
             </button>
           </div>
           <div className="checks">
-            {Object.entries({ n: 'Potwory', r: 'Raid Bossy', m: 'Miniony' }).map(([k, label]) => (
+            {Object.entries({ n: 'Potwory', r: 'Raid Bossy', m: 'Miniony', q: 'Quest Monstery', c: 'NPC' }).map(([k, label]) => (
               <label key={k}>
                 <input
                   type="checkbox"

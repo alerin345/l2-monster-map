@@ -23,6 +23,17 @@ function centroid(poly) {
   return [x / poly.length, y / poly.length];
 }
 
+const NPC_RACES = new Set(['castle_guard', 'mercenary']);
+
+// Kinds: r = raid boss, q = quest/event monster, c = NPC (castle/fortress guards,
+// mercenaries, non-combat objects), m = minion / raid fighter, n = regular monster.
+function classify(m) {
+  if (m.k === 'r') return 'r';
+  if (m.t === 'Quest Monster' || m.t === 'Event Monster') return 'q';
+  if (NPC_RACES.has(m.r) || (m.r === 'construct' && !m.t && !m.xp && !m.sp)) return 'c';
+  return m.k;
+}
+
 // Groups spawns by shared territory so one area on the map lists every monster living there.
 export function buildIndex(raw) {
   const monsters = raw.monsters;
@@ -41,6 +52,7 @@ export function buildIndex(raw) {
   };
 
   for (const m of monsters) {
+    m.k = classify(m);
     m.total = 0;
     m.terr = [];
     m.spots = [];
@@ -127,6 +139,16 @@ export function levelColor(lv) {
   return `hsl(${hue}, 80%, 50%)`;
 }
 
-export const KIND_LABEL = { n: 'Potwór', r: 'Raid Boss', m: 'Minion / Raid Fighter' };
+export const KIND_LABEL = { n: 'Potwór', r: 'Raid Boss', m: 'Minion / Raid Fighter', q: 'Quest Monster', c: 'NPC' };
+
+export const KIND_COLOR = { q: '#4fa3ff', c: '#9e9e9e' };
+
+// Colour for a map area: by highest level of its regular monsters, otherwise by kind.
+export function areaColor(entries) {
+  let lv = 0;
+  for (const e of entries) if (!KIND_COLOR[e.m.k] && e.m.lv > lv) lv = e.m.lv;
+  if (lv) return levelColor(lv);
+  return entries.some((e) => e.m.k === 'q') ? KIND_COLOR.q : KIND_COLOR.c;
+}
 
 export const fmt = (n) => n.toLocaleString('pl-PL');

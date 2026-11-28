@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { SCALE } from './chronicles.js';
-import { levelColor } from './data.js';
+import { areaColor } from './data.js';
+
+const TAG = { q: ' · Quest', c: ' · NPC', r: ' · Raid Boss' };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -64,14 +66,13 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     for (const t of index.territories) {
       const vis = t.entries.filter((e) => pass(e.m));
       if (!vis.length) continue;
-      const lv = Math.max(...vis.map((e) => e.m.lv));
-      const color = levelColor(lv);
+      const color = areaColor(vis);
       const tip = () => {
         const rows = vis
           .slice()
           .sort((a, b) => a.m.lv - b.m.lv)
           .slice(0, 12)
-          .map((e) => `<div><b>${e.c}×</b> ${esc(e.m.n)} <span class="tl">Lv ${e.m.lv}</span></div>`)
+          .map((e) => `<div><b>${e.c}×</b> ${esc(e.m.n)} <span class="tl">Lv ${e.m.lv}${TAG[e.m.k] || ''}</span></div>`)
           .join('');
         const more = vis.length > 12 ? `<div class="tl">+${vis.length - 12} więcej…</div>` : '';
         return rows + more;
