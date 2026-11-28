@@ -220,15 +220,18 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
       lift.add(cone);
     }
 
-    // location names (on the ground)
+    // location names (on the ground); a zoomed-out region has its names on the map image
     const labels = [];
-    for (const l of index.locations) {
-      if (l.x < bx0 || l.x > bx1 || l.y < by0 || l.y > by1) continue;
-      const s = label(l.n);
-      s.position.set(sx(l.x), 0.5, sz(l.y));
-      scene.add(s);
-      labels.push(s);
-      if (labels.length > 80) break;
+    const locs = index.locations.filter((l) => l.x >= bx0 && l.x <= bx1 && l.y >= by0 && l.y <= by1);
+    if (locs.length <= 60) {
+      const lh = span * 0.02; // label height in world units, so it scales like map text
+      for (const l of locs) {
+        const s = label(l.n);
+        s.position.set(sx(l.x), 0.5, sz(l.y));
+        s.scale.set(lh * s.userData.aspect, lh, 1);
+        scene.add(s);
+        labels.push(s);
+      }
     }
 
     // camera
@@ -300,8 +303,6 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     const tick = () => {
       raf = requestAnimationFrame(tick);
       controls.update();
-      const dist = camera.position.distanceTo(controls.target);
-      for (const s of labels) s.scale.set(dist * 0.03 * s.userData.aspect, dist * 0.03, 1);
       doHover();
       renderer.render(scene, camera);
     };
