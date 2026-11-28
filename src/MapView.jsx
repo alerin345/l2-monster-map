@@ -206,13 +206,13 @@ function tipRows(rows) {
   return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
 }
 
-export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route }) {
+export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const L_ = useRef({});
   const sceneRef = useRef(null);
   const cb = useRef({});
-  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint };
+  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint, onView };
   const cfg = chronicle.map;
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
@@ -310,6 +310,15 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     map.on('mousemove', onMove);
     map.on('mouseout zoomstart movestart', onOut);
     map.on('click', onClick);
+    // report the visible area in game coordinates
+    const onMoveEnd = () => {
+      const c = cfgRef.current;
+      const b = map.getBounds();
+      const gx = (lng) => (lng - c.zx) / SCALE;
+      const gy = (lat) => (-lat - c.zy) / SCALE;
+      cb.current.onView?.([gx(b.getWest()), gy(b.getNorth()), gx(b.getEast()), gy(b.getSouth())]);
+    };
+    map.on('moveend', onMoveEnd);
     return () => {
       cancelAnimationFrame(raf);
       map.remove();

@@ -1,19 +1,30 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView.jsx';
 import Sidebar from './Sidebar.jsx';
 import TrainPanel from './TrainPanel.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
 import { aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
-import { DEFAULT_TRAIN, buildSamples, evaluateRoute, findSpots, floorsNear, trainWeights } from './train.js';
+import { DEFAULT_TRAIN, buildSamples, evaluateRoute, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
+import { loadSettings, saveSettings } from './storage.js';
 
+const saved = loadSettings();
+
+// Chronicle: link > last used > Interlude.
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
-  const c = byId[p.get('c')] ? p.get('c') : 'interlude';
+  const c = byId[p.get('c')] ? p.get('c') : byId[saved.chronicle] ? saved.chronicle : 'interlude';
   const m = +p.get('m') || null;
   return { c, m, train: p.get('mode') === 'train' };
 }
 
-const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, kinds: { n: true, r: true, m: true, q: false, c: false }, aggroOnly: false };
+// By default only regular monsters are shown.
+const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, kinds: { n: true, r: false, m: false, q: false, c: false }, aggroOnly: false };
+const initialFilters = () => ({
+  ...DEFAULT_FILTERS,
+  minLv: saved.minLv || DEFAULT_FILTERS.minLv,
+  maxLv: saved.maxLv || DEFAULT_FILTERS.maxLv,
+});
+const initialTrain = () => withSpeed({ ...DEFAULT_TRAIN, ...(saved.train || {}) });
 const NO_ROUTE = { path: [], z: null };
 
 export default function App() {
@@ -21,13 +32,24 @@ export default function App() {
   const [chronicleId, setChronicleId] = useState(initial.c);
   const [index, setIndex] = useState(null);
   const [error, setError] = useState(null);
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState(initialFilters);
   const [selected, setSelected] = useState(initial.m);
   const [query, setQuery] = useState(null);
   const [focus, setFocus] = useState(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [mode, setMode] = useState(initial.train ? 'train' : 'mobs');
-  const [trainParams, setTrainParams] = useState(DEFAULT_TRAIN);
+  const [trainParams, setTrainParams] = useState(initialTrain);
+  const [optimizing, setOptimizing] = useState(false);
+  const [optResult, setOptResult] = useState(null);
+  const viewRef = useRef(null); // visible part of the map in game coordinates
+
+  // Remember chronicle, level range and train settings.
+  useEffect(() => saveSettings({ chronicle: chronicleId }), [chronicleId]);
+  useEffect(() => saveSettings({ minLv: filters.minLv, maxLv: filters.maxLv }), [filters.minLv, filters.maxLv]);
+  useEffect(() => {
+    const { speed, ...rest } = trainParams; // speed is derived
+    saveSettings({ train: rest });
+  }, [trainParams]);
   const [route, setRoute] = useState(NO_ROUTE);
   const [drawing, setDrawing] = useState(false);
 
@@ -151,10 +173,27 @@ export default function App() {
     setFocus({ terr: [{ bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }], maxZoom: 2.5 });
   }, []);
 
+  const optimize = useCallback(
+    (onlyView) => {
+      if (!weights) return;
+      setOptimizing(true);
+      setOptResult(null);
+      // let the "computing" state paint before the heavy search
+      setTimeout(() => {
+        const best = optimizeTrain(index, samples, weights, tp, onlyView ? viewRef.current : null);
+        setOptimizing(false);
+        setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy } : { none: true });
+        if (best) onSpot(best);
+      }, 30);
+    },
+    [weights, samples, index, tp, onSpot],
+  );
+  useEffect(() => setOptResult(null), [chronicleId]);
+
   const routeOverlay = useMemo(
     () =>
       train && route.path.length
-        ? { path: route.path, aggro: tp.aggro, cut: evalRoute ? Math.max(0, evalRoute.length - evalRoute.keep) : 0 }
+        ? { path: route.path, aggro: tp.aggro, cut: evalRoute ? evalRoute.cut : 0 }
         : null,
     [train, route, tp.aggro, evalRoute],
   );
@@ -197,6 +236,10 @@ export default function App() {
               spots={spots}
               floors={floors}
               onSpot={onSpot}
+              onOptimize={optimize}
+              optimizing={optimizing}
+              optResult={optResult}
+              resetParams={() => setTrainParams(DEFAULT_TRAIN)}
             />
           )
         }
@@ -215,6 +258,7 @@ export default function App() {
           drawing={train && drawing}
           onRoutePoint={addPoint}
           route={routeOverlay}
+          onView={(b) => (viewRef.current = b)}
         />
         {!index && !error && <div className="loading">Wczytywanie danych {chronicle.name}…</div>}
         {train && drawing && <div className="loading">Rysowanie trasy: klikaj kolejne punkty na mapie</div>}

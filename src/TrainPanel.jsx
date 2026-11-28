@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fmt, levelColor } from './data.js';
 import { SONG_OF_WIND, WIND_WALK, nearestLocationName, withSpeed } from './train.js';
 
@@ -14,13 +15,17 @@ function Num({ label, value, onChange, min = 0, step = 1, hint }) {
 }
 
 function Summary({ ev, params }) {
-  const over = ev.time > params.detach;
+  const over = ev.time > params.detach + 1e-6;
   return (
     <div className="train-summary">
       <div className="stats">
         <div>
           <span>Długość trasy</span>
-          {fmt(Math.round(ev.length))} ({Math.round(ev.time)} s)
+          {fmt(Math.round(ev.length))}
+        </div>
+        <div>
+          <span>Czas (bieg + zaczepianie)</span>
+          {Math.round(ev.runTime)} s + {Math.round(ev.tagSec)} s
         </div>
         <div>
           <span>Zebrane po drodze</span>~{r1(ev.collected)}
@@ -40,6 +45,9 @@ function Summary({ ev, params }) {
           {ev.lvMin ? `${ev.lvMin}–${ev.lvMax}` : '–'}
         </div>
         <div>
+          <span>Pasywne do zaczepienia</span>~{r1(ev.tags)}
+        </div>
+        <div>
           <span>EXP / SP</span>
           {k(ev.xp)} / {k(ev.sp)}
         </div>
@@ -50,9 +58,8 @@ function Summary({ ev, params }) {
       </div>
       {over && (
         <div className="warn">
-          Trasa trwa {Math.round(ev.time)} s, a moby odpinają się po {params.detach} s bez uderzenia. Moby z pierwszych{' '}
-          {fmt(Math.round(ev.length - ev.keep))} jednostek trasy (czerwony odcinek) wrócą na spawn. Skróć trasę do{' '}
-          {fmt(Math.round(ev.keep))} albo odśwież aggro po drodze.
+          Pull trwa {Math.round(ev.time)} s, a moby odpinają się po {params.detach} s bez uderzenia. Moby z czerwonego odcinka
+          (pierwsze {fmt(Math.round(ev.cut))} jednostek trasy) wrócą na spawn. Skróć trasę albo odśwież im aggro po drodze.
         </div>
       )}
       {ev.retained > params.limit && (
@@ -80,22 +87,46 @@ function Summary({ ev, params }) {
   );
 }
 
-export default function TrainPanel({ index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot }) {
+export default function TrainPanel(props) {
+  const { index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot } = props;
+  const { onOptimize, optimizing, optResult, resetParams } = props;
+  const [onlyView, setOnlyView] = useState(false);
   const set = (patch) => setParams((p) => withSpeed({ ...p, ...patch }));
-  const maxLen = params.speed * params.detach;
   return (
     <div className="train">
       <p className="muted">
-        Tank biegnie trasą i zbiera agresywne moby w zasięgu aggro. Moby odpinają się, jeśli biegną za tankiem dłużej niż
-        ustawiony czas bez uderzenia, więc liczą się tylko te zebrane na ostatnich {fmt(Math.round(maxLen))} jednostkach trasy.
-        Poziom mobów ustawisz filtrem Lv powyżej.
+        Puller (tank, warrior, orc shaman…) biegnie trasą: agresywne moby same idą za nim, pasywne musi uderzyć. Mob odpina się,
+        jeśli biegnie za pullerem dłużej niż {params.detach} s od zebrania, więc w trainie zostaje tylko to, co zebrano w
+        ostatnich {params.detach} s pulla. Poziom mobów ustawisz filtrem Lv powyżej.
       </p>
+
+      <div className="optimize">
+        <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView)}>
+          {optimizing ? 'Szukam najlepszej trasy…' : 'Generuj najlepszy train'}
+        </button>
+        <label className="chk">
+          <input type="checkbox" checked={onlyView} onChange={(e) => setOnlyView(e.target.checked)} />
+          Szukaj tylko w widocznym fragmencie mapy
+        </label>
+        {optResult?.none && <div className="muted">Brak mobów dla obecnych filtrów{onlyView ? ' w widocznym fragmencie mapy' : ''}.</div>}
+        {optResult && !optResult.none && (
+          <div className="muted">
+            Najlepszy train: ~{r1(optResult.retained)} mobów, {nearestLocationName(index.locations, optResult.cx, optResult.cy) || 'obszar bez nazwy'}.
+          </div>
+        )}
+      </div>
+
+      <div className="params-head">
+        <h3>Ustawienia pulla i AoE</h3>
+        <button className="link" onClick={resetParams}>
+          przywróć domyślne
+        </button>
+      </div>
       <div className="params">
         <Num label="Limit celów AoE" value={params.limit} min={1} onChange={(v) => set({ limit: v })} />
-        <Num label="Odpięcie po (s)" value={params.detach} min={1} onChange={(v) => set({ detach: v })} hint="Czas biegu bez uderzenia, po którym mob gubi aggro" />
-        <Num label="Bazowa prędkość tanka" value={params.baseSpeed} min={1} step={1} onChange={(v) => set({ baseSpeed: v })} hint="Prędkość bez buffów (jednostki gry na sekundę)" />
-        <Num label="Zasięg aggro" value={params.aggro} min={50} step={50} onChange={(v) => set({ aggro: v })} hint="Z jakiej odległości agresywny mob rusza za tankiem" />
-        <Num label="Leash (0 = brak)" value={params.leash} min={0} step={500} onChange={(v) => set({ leash: v })} hint="Maks. odległość od spawnu do miejsca zbicia trainu" />
+        <Num label="Odpięcie po (s)" value={params.detach} min={1} onChange={(v) => set({ detach: v })} hint="Czas bez uderzenia, po którym mob gubi aggro" />
+        <Num label="Bazowa prędkość pullera" value={params.baseSpeed} min={1} step={1} onChange={(v) => set({ baseSpeed: v })} hint="Prędkość bez buffów (jednostki gry na sekundę)" />
+        <Num label="Zasięg aggro mobów" value={params.aggro} min={50} step={50} onChange={(v) => set({ aggro: v })} hint="Z jakiej odległości agresywny mob rusza za pullerem" />
         <div className="buffs">
           <label>
             <input type="checkbox" checked={params.ww === 2} onChange={(e) => set({ ww: e.target.checked ? 2 : 0 })} />
@@ -110,13 +141,20 @@ export default function TrainPanel({ index, params, setParams, route, setRoute, 
             Song of Wind (+{SONG_OF_WIND})
           </label>
           <div className="speed-total">
-            Prędkość tanka: <b>{params.speed}</b>
+            Prędkość: <b>{params.speed}</b>
           </div>
         </div>
         <label className="chk">
           <input type="checkbox" checked={params.passive} onChange={(e) => set({ passive: e.target.checked })} />
-          Licz też pasywne (tank musi je zaczepić)
+          Puller zaczepia też pasywne moby
         </label>
+        {params.passive && (
+          <>
+            <Num label="Zasięg zaczepiania" value={params.tagRange} min={50} step={50} onChange={(v) => set({ tagRange: v })} hint="Jak daleko od trasy puller schodzi, żeby uderzyć pasywnego moba (dla skilli dystansowych więcej)" />
+            <Num label="Czas na 1 pasywnego (s)" value={params.tagTime} min={0} step={0.5} onChange={(v) => set({ tagTime: v })} hint="Ile sekund zajmuje podejście i uderzenie jednego pasywnego moba" />
+          </>
+        )}
+        <Num label="Leash (0 = brak)" value={params.leash} min={0} step={500} onChange={(v) => set({ leash: v })} hint="Maks. odległość od spawnu do miejsca zbicia trainu" />
       </div>
 
       <h3>Twoja trasa</h3>
@@ -131,7 +169,7 @@ export default function TrainPanel({ index, params, setParams, route, setRoute, 
           Wyczyść
         </button>
       </div>
-      {drawing && <div className="hint">Klikaj na mapie kolejne punkty biegu tanka. Ostatni punkt = miejsce, gdzie magowie zbijają train.</div>}
+      {drawing && <div className="hint">Klikaj na mapie kolejne punkty biegu pullera. Ostatni punkt = miejsce, gdzie magowie zbijają train.</div>}
       {floors.length > 1 && route.path.length > 0 && (
         <label className="floor">
           Piętro / wysokość Z:{' '}
@@ -147,11 +185,9 @@ export default function TrainPanel({ index, params, setParams, route, setRoute, 
       {evalRoute && <Summary ev={evalRoute} params={params} />}
 
       <h3>Najlepsze miejsca na train</h3>
-      <div className="hint">
-        Automatyczne trasy o długości {fmt(Math.round(maxLen))} ({params.detach} s biegu) dla obecnych filtrów. Kliknij, by wczytać.
-      </div>
+      <div className="hint">Szybkie trasy na {params.detach} s pulla dla obecnych filtrów. Kliknij, by wczytać.</div>
       {!spots && <div className="muted">Liczenie…</div>}
-      {spots && !spots.length && <div className="muted">Brak agresywnych mobów dla tych filtrów.</div>}
+      {spots && !spots.length && <div className="muted">Brak mobów dla tych filtrów.</div>}
       <ul className="areas spots">
         {spots?.map((s, i) => (
           <li key={i} onClick={() => onSpot(s)}>

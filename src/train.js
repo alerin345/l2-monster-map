@@ -1,8 +1,13 @@
-// Train planner: a tank runs a route, aggressive monsters near the route follow him,
-// then mages kill the whole pack with AoE (each cast hits at most `limit` targets).
-// A monster that is chased for longer than `detach` seconds without being hit drops
-// aggro and walks back, so only monsters picked up during the last
-// `speed * detach` units of the route are still in the train at the end.
+// Train planner: a puller (tank, warrior, orc shaman...) runs a route and gathers
+// monsters, then mages kill the whole pack with AoE (each cast hits at most `limit`
+// targets).
+//  - aggressive monsters within `aggro` of the route follow the puller by themselves,
+//  - passive monsters within `tagRange` have to be hit first, which costs `tagTime`
+//    seconds each,
+//  - a monster chased for longer than `detach` seconds since it was picked up (or last
+//    hit) drops aggro and walks back, so only what was gathered during the last
+//    `detach` seconds of the run is still in the train at the end.
+// All counts are expected values: monsters are spread evenly over their spawn area.
 
 import { pointInPoly } from './data.js';
 
@@ -10,19 +15,21 @@ import { pointInPoly } from './data.js';
 export const WIND_WALK = { 0: 0, 1: 20, 2: 33 };
 export const SONG_OF_WIND = 20;
 
-// Recomputes the tank run speed from base speed and buffs.
+// Recomputes the puller run speed from base speed and buffs.
 export const withSpeed = (p) => ({ ...p, speed: p.baseSpeed + WIND_WALK[p.ww] + (p.sow ? SONG_OF_WIND : 0) });
 
 export const DEFAULT_TRAIN = withSpeed({
   limit: 16, // AoE target limit
   detach: 30, // seconds of running without hitting before a monster drops aggro
-  baseSpeed: 125, // tank run speed without buffs; 158 with Wind Walk 2
+  baseSpeed: 125, // puller run speed without buffs; 158 with Wind Walk 2
   ww: 2, // Wind Walk level: 0 = none, 1 = +20, 2 = +33
   sow: false, // Song of Wind, +20
-  aggro: 400, // aggro radius of monsters, game units
+  aggro: 400, // aggro radius of aggressive monsters, game units
+  passive: true, // the puller also hits passive monsters
+  tagRange: 400, // how far from the route the puller goes to hit a passive monster
+  tagTime: 1.5, // seconds lost per passive monster (approach + hit)
   leash: 0, // max distance from the spawn area to the gathering spot, 0 = no limit
   zTol: 700, // height tolerance, separates dungeon floors
-  passive: false, // also count passive monsters (the tank has to tag each one)
 });
 
 const BUCKET = 500;
@@ -72,29 +79,42 @@ export function buildSamples(index) {
     if (!b) buckets.set(k, (b = []));
     b.push(i);
   }
-  return { sx, sy, sz, st, per, buckets, n: st.length, stamp: new Int32Array(st.length), gen: 0 };
+  // Items: j < n is the aggressive part of sample j, j >= n the passive part of sample j - n.
+  return { sx, sy, sz, st, per, buckets, n: st.length, stamp: new Int32Array(st.length * 2), gen: 0 };
 }
 
-// Monsters that count for trains under the current filters.
-export function trainWeights(index, samples, pass, params) {
-  const terrCount = new Float64Array(index.territories.length);
-  const terrEntries = new Array(index.territories.length);
+// Monsters that count for trains under the current filters, split into aggressive and
+// passive. Raid bosses, minions and monsters that give no EXP are left out.
+export function trainWeights(index, S, pass, params) {
+  const T = index.territories.length;
+  const cntA = new Float64Array(T);
+  const cntP = new Float64Array(T);
+  const entA = new Array(T);
+  const entP = new Array(T);
   for (const t of index.territories) {
-    const list = [];
-    let c = 0;
+    const a = [];
+    const p = [];
     for (const e of t.entries) {
       const m = e.m;
-      // raid bosses, minions and monsters that give no EXP are not train material
-      if (m.k === 'r' || m.k === 'm' || !m.xp || !pass(m) || (!m.ag && !params.passive)) continue;
-      list.push(e);
-      c += e.c;
+      if (m.k === 'r' || m.k === 'm' || !m.xp || !pass(m)) continue;
+      if (m.ag) {
+        a.push(e);
+        cntA[t.id] += e.c;
+      } else if (params.passive) {
+        p.push(e);
+        cntP[t.id] += e.c;
+      }
     }
-    terrCount[t.id] = c;
-    terrEntries[t.id] = list;
+    entA[t.id] = a;
+    entP[t.id] = p;
   }
-  const w = new Float64Array(samples.n);
-  for (let i = 0; i < samples.n; i++) w[i] = terrCount[samples.st[i]] / samples.per[samples.st[i]];
-  return { w, terrCount, terrEntries };
+  const w = new Float64Array(S.n * 2);
+  for (let i = 0; i < S.n; i++) {
+    const t = S.st[i];
+    w[i] = cntA[t] / S.per[t];
+    w[i + S.n] = cntP[t] / S.per[t];
+  }
+  return { w, cntA, cntP, entA, entP };
 }
 
 function forNear(S, x, y, r, fn) {
@@ -110,78 +130,95 @@ function forNear(S, x, y, r, fn) {
       for (const i of b) {
         const dx = S.sx[i] - x;
         const dy = S.sy[i] - y;
-        if (dx * dx + dy * dy <= r2) fn(i);
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= r2) fn(i, d2);
       }
     }
   }
+}
+
+// Calls fn(j) for every item the puller picks up standing at (x, y) on floor z.
+function forItems(S, W, x, y, z, P, fn) {
+  const ra2 = P.aggro * P.aggro;
+  const rp2 = P.passive ? P.tagRange * P.tagRange : -1;
+  forNear(S, x, y, Math.max(P.aggro, P.passive ? P.tagRange : 0), (i, d2) => {
+    if (z !== null && Math.abs(S.sz[i] - z) > P.zTol) return;
+    if (W.w[i] && d2 <= ra2) fn(i);
+    if (W.w[i + S.n] && d2 <= rp2) fn(i + S.n);
+  });
 }
 
 // Heights with monsters near a point, heaviest first (dungeon floors).
 export function floorsNear(S, W, x, y, r = 1500) {
   const hist = new Map();
   forNear(S, x, y, r, (i) => {
-    if (!W.w[i]) return;
+    const wi = W.w[i] + W.w[i + S.n];
+    if (!wi) return;
     const z = Math.round(S.sz[i] / 400) * 400;
-    hist.set(z, (hist.get(z) || 0) + W.w[i]);
+    hist.set(z, (hist.get(z) || 0) + wi);
   });
   return [...hist.entries()].sort((a, b) => b[1] - a[1]).map(([z, n]) => ({ z, n }));
 }
 
-const pathLength = (path) => {
-  let L = 0;
-  for (let i = 1; i < path.length; i++) L += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
-  return L;
-};
-
-// Walks the route and collects monsters within aggro range (expected counts).
-export function evaluateRoute(index, S, W, path, z, params) {
-  const { aggro, speed, detach, leash, zTol, limit } = params;
-  const L = pathLength(path);
-  const keep = speed * detach; // last part of the route whose monsters stay in the train
+// Walks the route in order and works out what is in the train at the end.
+export function evaluateRoute(index, S, W, path, z, P) {
+  const { speed, detach, leash, limit, tagTime } = P;
   const gen = ++S.gen;
-  const end = path[path.length - 1];
-  const got = new Map(); // territory id -> [collected, retained]
-  let collected = 0;
-  let retained = 0;
-  const visit = (x, y, d) => {
-    forNear(S, x, y, aggro, (i) => {
-      const wi = W.w[i];
-      if (!wi || S.stamp[i] === gen) return;
-      if (z !== null && Math.abs(S.sz[i] - z) > zTol) return;
-      S.stamp[i] = gen;
-      const ok = L - d <= keep + 1 && (!leash || Math.hypot(S.sx[i] - end[0], S.sy[i] - end[1]) <= leash);
-      collected += wi;
-      let g = got.get(S.st[i]);
-      if (!g) got.set(S.st[i], (g = [0, 0]));
-      g[0] += wi;
-      if (ok) {
-        retained += wi;
-        g[1] += wi;
-      }
+  const picks = []; // [item, time picked, distance along route]
+  let tags = 0; // passive monsters hit so far (expected)
+  let d = 0;
+  const visit = (x, y, dist) => {
+    forItems(S, W, x, y, z, P, (j) => {
+      if (S.stamp[j] === gen) return;
+      S.stamp[j] = gen;
+      picks.push([j, dist / speed + tags * tagTime, dist]);
+      if (j >= S.n) tags += W.w[j];
     });
   };
-  let d = 0;
   visit(path[0][0], path[0][1], 0);
-  const step = Math.max(50, aggro / 3);
+  const step = Math.max(50, Math.min(P.aggro, P.passive ? P.tagRange : P.aggro) / 3);
   for (let k = 1; k < path.length; k++) {
     const [ax, ay] = path[k - 1];
     const [bx, by] = path[k];
     const seg = Math.hypot(bx - ax, by - ay);
     const n = Math.max(1, Math.ceil(seg / step));
-    for (let j = 1; j <= n; j++) visit(ax + ((bx - ax) * j) / n, ay + ((by - ay) * j) / n, d + (seg * j) / n);
+    for (let s = 1; s <= n; s++) visit(ax + ((bx - ax) * s) / n, ay + ((by - ay) * s) / n, d + (seg * s) / n);
     d += seg;
   }
+  const runTime = d / speed;
+  const tagSec = tags * tagTime;
+  const total = runTime + tagSec;
+  const end = path[path.length - 1];
 
-  // Per-monster breakdown of the retained train
+  // Retained: picked up during the last `detach` seconds (and within the leash).
+  const got = new Map(); // territory -> [aggressive retained, passive retained]
+  let collected = 0;
+  let retained = 0;
+  let cut = 0; // distance along the route from which monsters stay in the train
+  for (const [j, t, dist] of picks) {
+    const w = W.w[j];
+    const i = j % S.n;
+    collected += w;
+    if (total - t > detach + 1e-6) {
+      cut = Math.max(cut, dist);
+      continue;
+    }
+    if (leash && Math.hypot(S.sx[i] - end[0], S.sy[i] - end[1]) > leash) continue;
+    retained += w;
+    const tid = S.st[i];
+    let g = got.get(tid);
+    if (!g) got.set(tid, (g = [0, 0]));
+    g[j < S.n ? 0 : 1] += w;
+  }
+
   const mons = new Map();
   let xp = 0;
   let sp = 0;
   let hp = 0;
-  for (const [tid, [, r]] of got) {
-    if (!r) continue;
-    const f = r / W.terrCount[tid];
-    for (const e of W.terrEntries[tid]) {
-      const c = e.c * f;
+  const add = (list, cnt, r) => {
+    if (!r) return;
+    for (const e of list) {
+      const c = (e.c * r) / cnt;
       const a = mons.get(e.m.id) || { m: e.m, count: 0 };
       a.count += c;
       mons.set(e.m.id, a);
@@ -189,13 +226,20 @@ export function evaluateRoute(index, S, W, path, z, params) {
       sp += c * e.m.sp;
       hp += c * e.m.hp;
     }
+  };
+  for (const [tid, [ra, rp]] of got) {
+    add(W.entA[tid], W.cntA[tid], ra);
+    add(W.entP[tid], W.cntP[tid], rp);
   }
   const list = [...mons.values()].filter((a) => a.count >= 0.05).sort((a, b) => b.count - a.count);
   const lvls = list.map((a) => a.m.lv);
   return {
-    length: L,
-    time: L / speed,
-    keep,
+    length: d,
+    runTime,
+    tagSec,
+    tags,
+    time: total,
+    cut,
     collected,
     retained,
     lost: collected - retained,
@@ -206,35 +250,39 @@ export function evaluateRoute(index, S, W, path, z, params) {
     lvMin: lvls.length ? Math.min(...lvls) : 0,
     lvMax: lvls.length ? Math.max(...lvls) : 0,
     monsters: list,
-    terr: [...got.keys()].map((id) => index.territories[id]),
   };
 }
 
-// Greedy route: from a start point keep stepping in the direction that picks up the
-// most not-yet-collected monsters, until the route is as long as the aggro timer allows.
-function greedyRoute(S, W, x, y, z, params) {
-  const { aggro, speed, detach, zTol } = params;
-  const L = speed * detach;
-  const stepLen = aggro;
-  const steps = Math.max(1, Math.floor(L / stepLen));
+const stepLength = (P) => Math.max(100, Math.min(P.aggro, P.passive ? P.tagRange : P.aggro) * 0.75);
+
+// Greedy route: keep stepping in the direction that picks up the most new monsters
+// until the time budget (aggro timer) runs out.
+function greedyRoute(S, W, x, y, z, P) {
+  const stepLen = stepLength(P);
   const gen = ++S.gen;
-  const take = (px, py) =>
-    forNear(S, px, py, aggro, (i) => {
-      if (W.w[i] && Math.abs(S.sz[i] - z) <= zTol) S.stamp[i] = gen;
+  const take = (px, py) => {
+    let tg = 0;
+    forItems(S, W, px, py, z, P, (j) => {
+      if (S.stamp[j] === gen) return;
+      S.stamp[j] = gen;
+      if (j >= S.n) tg += W.w[j];
     });
+    return tg;
+  };
   const gain = (px, py) => {
     let g = 0;
-    forNear(S, px, py, aggro, (i) => {
-      if (W.w[i] && S.stamp[i] !== gen && Math.abs(S.sz[i] - z) <= zTol) g += W.w[i];
+    forItems(S, W, px, py, z, P, (j) => {
+      if (S.stamp[j] !== gen) g += W.w[j];
     });
     return g;
   };
   const path = [[x, y]];
-  take(x, y);
+  let time = take(x, y) * P.tagTime;
   let hx = 0;
   let hy = 0;
   let idle = 0;
-  for (let s = 0; s < steps; s++) {
+  for (;;) {
+    if (time + stepLen / P.speed > P.detach) break;
     let best = -1;
     let bx = 0;
     let by = 0;
@@ -242,9 +290,7 @@ function greedyRoute(S, W, x, y, z, params) {
       const a = (k / 16) * Math.PI * 2;
       const dx = Math.cos(a);
       const dy = Math.sin(a);
-      const nx = x + dx * stepLen;
-      const ny = y + dy * stepLen;
-      let g = gain(nx, ny) + 0.5 * gain(x + dx * stepLen * 2, y + dy * stepLen * 2);
+      let g = gain(x + dx * stepLen, y + dy * stepLen) + 0.5 * gain(x + dx * stepLen * 2, y + dy * stepLen * 2);
       if (hx * dx + hy * dy < -0.3) g *= 0.6; // avoid running back and forth
       if (g > best) {
         best = g;
@@ -253,8 +299,7 @@ function greedyRoute(S, W, x, y, z, params) {
       }
     }
     if (best <= 0) {
-      if (++idle >= 2) break;
-      if (!hx && !hy) break;
+      if (++idle >= 2 || (!hx && !hy)) break;
       bx = hx;
       by = hy;
     } else idle = 0;
@@ -263,18 +308,84 @@ function greedyRoute(S, W, x, y, z, params) {
     hx = bx;
     hy = by;
     path.push([x, y]);
-    take(x, y);
+    time += stepLen / P.speed + take(x, y) * P.tagTime;
   }
   return path;
 }
 
-// Best places for a train under the current filters and parameters.
-export function findSpots(index, S, W, params, count = 10) {
-  // Monster density per bucket and height band (numeric keys: x, y, z band).
+// Beam search from one start point: keeps the `beam` best partial routes at every step
+// and extends each in 24 directions, within the time budget (aggro timer), so
+// everything gathered is still in the train at the end.
+function beamRoute(S, W, x0, y0, z, P, beam = 8) {
+  const stepLen = stepLength(P);
+  const DIRS = 24;
+  const around = (px, py, have, extra) => {
+    const out = [];
+    forItems(S, W, px, py, z, P, (j) => {
+      if (!have.has(j) && !(extra && extra.has(j))) out.push(j);
+    });
+    return out;
+  };
+  const sum = (items) => {
+    let a = 0;
+    let p = 0;
+    for (const j of items) {
+      a += W.w[j];
+      if (j >= S.n) p += W.w[j];
+    }
+    return [a, p];
+  };
+
+  const first = around(x0, y0, new Set());
+  const [s0, p0] = sum(first);
+  let states = [{ x: x0, y: y0, hx: 0, hy: 0, path: [[x0, y0]], got: new Set(first), score: s0, time: p0 * P.tagTime }];
+  let best = states[0];
+
+  for (let guard = 0; guard < 400; guard++) {
+    const cand = [];
+    for (const st of states) {
+      for (let k = 0; k < DIRS; k++) {
+        const a = (k / DIRS) * Math.PI * 2;
+        const dx = Math.cos(a);
+        const dy = Math.sin(a);
+        if (st.hx * dx + st.hy * dy < -0.8) continue; // no U-turns on the spot
+        const nx = st.x + dx * stepLen;
+        const ny = st.y + dy * stepLen;
+        const mid = around(st.x + (dx * stepLen) / 2, st.y + (dy * stepLen) / 2, st.got);
+        const end = around(nx, ny, st.got, new Set(mid));
+        const add = mid.concat(end);
+        const [g, pg] = sum(add);
+        const time = st.time + stepLen / P.speed + pg * P.tagTime;
+        if (time > P.detach + 1e-6) continue;
+        cand.push({ st, nx, ny, dx, dy, add, score: st.score + g, time });
+      }
+    }
+    if (!cand.length) break;
+    cand.sort((a, b) => b.score - a.score || a.time - b.time);
+    const next = [];
+    const seen = new Set();
+    for (const c of cand) {
+      if (next.length >= beam) break;
+      const key = `${Math.round(c.nx / 150)},${Math.round(c.ny / 150)},${Math.round(c.score * 10)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const got = new Set(c.st.got);
+      for (const j of c.add) got.add(j);
+      next.push({ x: c.nx, y: c.ny, hx: c.dx, hy: c.dy, path: [...c.st.path, [c.nx, c.ny]], got, score: c.score, time: c.time });
+    }
+    states = next;
+    if (states[0].score > best.score + 1e-9) best = states[0];
+  }
+  return best.path;
+}
+
+// Dense starting points: monster density per bucket and floor, summed over a 5x5
+// neighbourhood, best first, at least `sep` apart. Optional bbox limits the search area.
+function hotspots(S, W, P, { max, sep, bbox }) {
   const key = (bx, by, zb) => ((bx + 1024) * 2048 + (by + 1024)) * 128 + (zb + 64);
   const dens = new Map();
   for (let i = 0; i < S.n; i++) {
-    const wi = W.w[i];
+    const wi = W.w[i] + W.w[i + S.n];
     if (!wi) continue;
     const bx = Math.floor(S.sx[i] / BUCKET);
     const by = Math.floor(S.sy[i] / BUCKET);
@@ -284,10 +395,12 @@ export function findSpots(index, S, W, params, count = 10) {
     if (d) d.w += wi;
     else dens.set(k, { w: wi, x: bx, y: by, zb, z: S.sz[i] });
   }
-  // Local hotspots (sum over a 5x5 neighbourhood on the same floor).
   const R = 2;
   const scored = [];
   for (const d of dens.values()) {
+    const x = (d.x + 0.5) * BUCKET;
+    const y = (d.y + 0.5) * BUCKET;
+    if (bbox && (x < bbox[0] || x > bbox[2] || y < bbox[1] || y > bbox[3])) continue;
     let s = 0;
     for (let dx = -R; dx <= R; dx++)
       for (let dy = -R; dy <= R; dy++)
@@ -295,24 +408,50 @@ export function findSpots(index, S, W, params, count = 10) {
           const n = dens.get(key(d.x + dx, d.y + dy, d.zb + dz));
           if (n) s += n.w;
         }
-    scored.push({ x: (d.x + 0.5) * BUCKET, y: (d.y + 0.5) * BUCKET, z: d.z, s });
+    scored.push({ x, y, z: d.z, s });
   }
   scored.sort((a, b) => b.s - a.s);
-  const sep = (params.speed * params.detach) / 3;
   const seeds = [];
   for (const c of scored) {
-    if (seeds.length >= 60) break;
-    if (seeds.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < sep && Math.abs(p.z - c.z) < params.zTol)) continue;
+    if (seeds.length >= max) break;
+    if (seeds.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < sep && Math.abs(p.z - c.z) < P.zTol)) continue;
     seeds.push(c);
   }
-  const results = seeds.map((sd) => {
-    const path = greedyRoute(S, W, sd.x, sd.y, sd.z, params);
-    const cx = path.reduce((a, p) => a + p[0], 0) / path.length;
-    const cy = path.reduce((a, p) => a + p[1], 0) / path.length;
-    return { path, z: sd.z, cx, cy, ...evaluateRoute(index, S, W, path, sd.z, params) };
-  });
+  return seeds;
+}
+
+function finish(index, S, W, path, z, P) {
+  const cx = path.reduce((a, p) => a + p[0], 0) / path.length;
+  const cy = path.reduce((a, p) => a + p[1], 0) / path.length;
+  return { path, z, cx, cy, ...evaluateRoute(index, S, W, path, z, P) };
+}
+
+// Best places for a train under the current filters and parameters (fast, greedy).
+export function findSpots(index, S, W, P, count = 10) {
+  const seeds = hotspots(S, W, P, { max: 60, sep: (P.speed * P.detach) / 3 });
+  const results = seeds.map((sd) => finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P));
   results.sort((a, b) => b.retained - a.retained);
   return results.slice(0, count);
+}
+
+// The biggest train the planner can find: beam search from the densest start points
+// (optionally only inside `bbox`, the visible part of the map), compared with greedy
+// routes so the answer is never worse than the "best spots" list.
+export function optimizeTrain(index, S, W, P, bbox = null) {
+  const L = P.speed * P.detach;
+  // Start points: the same ones the "best spots" list uses plus a denser set.
+  const seeds = [...hotspots(S, W, P, { max: 60, sep: L / 3, bbox }), ...hotspots(S, W, P, { max: 40, sep: L / 5, bbox })];
+  const uniq = new Map();
+  for (const sd of seeds) uniq.set(`${sd.x},${sd.y},${sd.z}`, sd);
+  // Greedy from every start point, then beam search from the 25 most promising ones.
+  const greedy = [...uniq.values()].map((sd) => ({ sd, r: finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P) }));
+  greedy.sort((a, b) => b.r.retained - a.r.retained);
+  let best = greedy[0]?.r || null;
+  for (const { sd } of greedy.slice(0, 25)) {
+    const r = finish(index, S, W, beamRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P);
+    if (r.retained > best.retained) best = r;
+  }
+  return best;
 }
 
 export function nearestLocationName(locations, x, y) {
