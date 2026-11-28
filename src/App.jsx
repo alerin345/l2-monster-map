@@ -187,6 +187,7 @@ export default function App() {
     });
   }, []);
   const selList = useMemo(() => (index ? [...selArea].map((id) => index.territories[id]).filter(Boolean) : []), [index, selArea]);
+  const selRows = useMemo(() => (selList.length ? aggregate(selList, pass) : []), [selList, pass]);
   const selCount = useMemo(() => {
     if (!weights) return 0;
     let c = 0;
@@ -265,6 +266,7 @@ export default function App() {
               selCount={selArea.size}
               selMobs={selCount}
               clearSel={() => setSelArea(new Set())}
+              selRows={selRows}
             />
           )
         }

@@ -637,3 +637,41 @@ input:focus {
 .sel-info b {
   color: #ff4fd8;
 }
+
+.spawn-sum {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.sum-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0 6px 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.sum-head b {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.sum-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.sum-grid div {
+  background: var(--panel-2);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.sum-grid span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.sel-areas .list .row {
+  cursor: default;
+}

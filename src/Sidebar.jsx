@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { KIND_LABEL, fmt, levelColor } from './data.js';
+import SpawnSum from './SpawnSum.jsx';
 
 const PAGE = 200;
 
@@ -257,6 +258,7 @@ export default function Sidebar(props) {
                     <MonsterRow key={r.m.id} m={r.m} count={r.count} onClick={() => selectMonster(r.m.id, false)} />
                   ))}
                 </ul>
+                <SpawnSum rows={queryRows} />
               </>
             ) : (
               <div className="muted">Brak spawnów (pasujących do filtrów) w tym miejscu. Kliknij w kolorowy obszar.</div>

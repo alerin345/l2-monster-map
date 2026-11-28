@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import SpawnSum from './SpawnSum.jsx';
 import { fmt, levelColor } from './data.js';
 import { SONG_OF_WIND, WIND_WALK, nearestLocationName, withSpeed } from './train.js';
 
@@ -93,7 +94,7 @@ function Summary({ ev, params }) {
 
 export default function TrainPanel(props) {
   const { index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot } = props;
-  const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel } = props;
+  const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel, selRows } = props;
   const [onlyView, setOnlyView] = useState(false);
   const [onlySel, setOnlySel] = useState(false);
   const useSel = onlySel && selCount > 0;
@@ -137,6 +138,27 @@ export default function TrainPanel(props) {
           </div>
         )}
       </div>
+
+      {selRows?.length > 0 && (
+        <div className="sel-areas">
+          <h3>Zaznaczone obszary</h3>
+          <ul className="list">
+            {selRows.map((r) => (
+              <li key={r.m.id} className="row">
+                <span className="lv" style={{ background: levelColor(r.m.lv) }}>
+                  {r.m.lv}
+                </span>
+                <span className="name">
+                  {r.m.n}
+                  {!r.m.ag && <span className="tag tag-c">pasywny</span>}
+                </span>
+                <span className="count">{fmt(r.count)}×</span>
+              </li>
+            ))}
+          </ul>
+          <SpawnSum rows={selRows} />
+        </div>
+      )}
 
       <div className="params-head">
         <h3>Ustawienia pulla i AoE</h3>
