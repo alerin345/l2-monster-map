@@ -821,6 +821,12 @@ input:focus {
   margin-top: 2px;
 }
 
-.title.slow {
+.spd {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: normal;
+}
+.title.slow,
+.spd.slow {
   color: #ff8a65;
 }

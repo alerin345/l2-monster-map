@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import SpawnSum from './SpawnSum.jsx';
+import { Spd } from './Sidebar.jsx';
 import { fmt, levelColor } from './data.js';
 import { SONG_OF_WIND, WIND_WALK, nearestLocationName, withSpeed } from './train.js';
 
@@ -88,8 +89,8 @@ function Summary({ ev, params }) {
               </span>
               <span className="name">
                 {a.m.n}
+                <Spd m={a.m} slow={a.m.run < params.speed} />
                 {!a.m.ag && <span className="tag tag-c">pasywny</span>}
-                <span className={`title${a.m.run && a.m.run < params.speed ? ' slow' : ''}`}> · spd {a.m.run}</span>
               </span>
               <span className="count">~{r1(a.count)}</span>
             </li>
@@ -158,6 +159,7 @@ export default function TrainPanel(props) {
                 </span>
                 <span className="name">
                   {r.m.n}
+                  <Spd m={r.m} slow={r.m.run < params.speed} />
                   {!r.m.ag && <span className="tag tag-c">pasywny</span>}
                 </span>
                 <span className="count">{fmt(r.count)}×</span>

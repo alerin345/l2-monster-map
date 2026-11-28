@@ -353,7 +353,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           `<div class="tl">Z ${fmt(Math.round(a.t.z))}</div>` +
           rows
             .slice(0, 10)
-            .map((x) => `<div><b>${fmt(x.count)}×</b> ${esc(x.m.n)} <span class="tl">Lv ${x.m.lv}${x.m.ag ? '' : ' · pasywny'}</span></div>`)
+            .map((x) => `<div><b>${fmt(x.count)}×</b> ${esc(x.m.n)}${x.m.run ? ` <span class="tl">(${x.m.run})</span>` : ''} <span class="tl">Lv ${x.m.lv}${x.m.ag ? '' : ' · pasywny'}</span></div>`)
             .join('');
         lastHover = a;
       }

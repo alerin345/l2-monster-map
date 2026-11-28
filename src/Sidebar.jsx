@@ -25,6 +25,17 @@ function nearestLocation(locations, x, y) {
   return best && Math.sqrt(bd) < 25000 ? best.n : null;
 }
 
+// Run speed in brackets after a monster name.
+export function Spd({ m, slow }) {
+  if (!m.run) return null;
+  return (
+    <span className={`spd${slow ? ' slow' : ''}`} title="Speed (bieg)">
+      {' '}
+      ({m.run})
+    </span>
+  );
+}
+
 function MonsterRow({ m, count, onClick, active }) {
   return (
     <li className={`row ${active ? 'active' : ''}`} onClick={onClick}>
@@ -32,6 +43,7 @@ function MonsterRow({ m, count, onClick, active }) {
       <span className="name">
         {m.k === 'r' && <span className="raid-dot">☠ </span>}
         {m.n}
+        <Spd m={m} />
         {m.t && <span className="title"> · {m.t}</span>}
         {m.k === 'q' && <span className="tag tag-q">Quest</span>}
         {m.k === 'c' && <span className="tag tag-c">NPC</span>}
@@ -90,6 +102,7 @@ function MonsterDetails({ m, index, focusTerr, back }) {
       </button>
       <h2>
         <LvBadge lv={m.lv} /> {m.n}
+        <Spd m={m} />
       </h2>
       {m.t && <div className="subtitle">{m.t}</div>}
       <div className="stats">
