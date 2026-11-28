@@ -2,6 +2,10 @@ import { useState } from 'react';
 import { fmt, levelColor } from './data.js';
 import { SONG_OF_WIND, WIND_WALK, nearestLocationName, withSpeed } from './train.js';
 
+// Name of a train spot: nearest named location, otherwise "near <main monster>".
+const spotName = (index, r) =>
+  nearestLocationName(index.locations, r.cx, r.cy) || (r.top ? `okolice: ${r.top}` : 'obszar bez nazwy');
+
 const r1 = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('pl-PL');
 const k = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' mln' : n >= 1e4 ? Math.round(n / 1e3) + ' tys.' : fmt(Math.round(n)));
 
@@ -111,7 +115,7 @@ export default function TrainPanel(props) {
         {optResult?.none && <div className="muted">Brak mobów dla obecnych filtrów{onlyView ? ' w widocznym fragmencie mapy' : ''}.</div>}
         {optResult && !optResult.none && (
           <div className="muted">
-            Najlepszy train: ~{r1(optResult.retained)} mobów, {nearestLocationName(index.locations, optResult.cx, optResult.cy) || 'obszar bez nazwy'}.
+            Najlepszy train: ~{r1(optResult.retained)} mobów, {spotName(index, optResult)}.
           </div>
         )}
       </div>
@@ -193,7 +197,7 @@ export default function TrainPanel(props) {
           <li key={i} onClick={() => onSpot(s)}>
             <span className="rank">{i + 1}</span>
             <span className="name">
-              {nearestLocationName(index.locations, s.cx, s.cy) || 'Obszar'}
+              {spotName(index, { cx: s.cx, cy: s.cy, top: s.monsters[0]?.m.n })}
               <span className="title">
                 {' '}
                 · Lv {s.lvMin}–{s.lvMax} · EXP {k(s.xp)}

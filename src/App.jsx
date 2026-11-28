@@ -182,7 +182,7 @@ export default function App() {
       setTimeout(() => {
         const best = optimizeTrain(index, samples, weights, tp, onlyView ? viewRef.current : null);
         setOptimizing(false);
-        setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy } : { none: true });
+        setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n } : { none: true });
         if (best) onSpot(best);
       }, 30);
     },
