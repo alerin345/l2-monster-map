@@ -21,6 +21,7 @@ function Num({ label, value, onChange, min = 0, step = 1, hint }) {
 
 function Summary({ ev, params }) {
   const over = ev.time > params.detach + 1e-6;
+  const slow = ev.monsters.filter((a) => a.m.run && a.m.run < params.speed).reduce((n, a) => n + a.count, 0);
   return (
     <div className="train-summary">
       <div className="stats">
@@ -67,6 +68,12 @@ function Summary({ ev, params }) {
           (pierwsze {fmt(Math.round(ev.cut))} jednostek trasy) wrócą na spawn. Skróć trasę albo odśwież im aggro po drodze.
         </div>
       )}
+      {slow >= 0.5 && (
+        <div className="warn">
+          ~{r1(slow)} mobów w trainie biega wolniej niż puller ({params.speed}): będą zostawać w tyle, trzeba na nie zwalniać
+          albo czekać.
+        </div>
+      )}
       {ev.retained > params.limit && (
         <div className="info">
           ~{r1(ev.retained)} mobów to więcej niż limit {params.limit} celów: potrzeba {ev.casts} castów AoE (albo kilku magów).
@@ -82,6 +89,7 @@ function Summary({ ev, params }) {
               <span className="name">
                 {a.m.n}
                 {!a.m.ag && <span className="tag tag-c">pasywny</span>}
+                <span className={`title${a.m.run && a.m.run < params.speed ? ' slow' : ''}`}> · spd {a.m.run}</span>
               </span>
               <span className="count">~{r1(a.count)}</span>
             </li>

@@ -22,11 +22,13 @@ function readHash() {
 }
 
 // By default only regular monsters are shown.
-const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, kinds: { n: true, r: false, m: false, q: false, c: false }, aggroOnly: false };
+const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, minSpd: 0, maxSpd: 999, kinds: { n: true, r: false, m: false, q: false, c: false }, aggroOnly: false };
 const initialFilters = () => ({
   ...DEFAULT_FILTERS,
   minLv: saved.minLv || DEFAULT_FILTERS.minLv,
   maxLv: saved.maxLv || DEFAULT_FILTERS.maxLv,
+  minSpd: saved.minSpd ?? DEFAULT_FILTERS.minSpd,
+  maxSpd: saved.maxSpd ?? DEFAULT_FILTERS.maxSpd,
 });
 const initialTrain = () => withSpeed({ ...DEFAULT_TRAIN, ...(saved.train || {}) });
 const NO_ROUTE = { path: [], z: null };
@@ -54,7 +56,10 @@ export default function App() {
 
   // Remember chronicle, level range and train settings.
   useEffect(() => saveSettings({ chronicle: chronicleId }), [chronicleId]);
-  useEffect(() => saveSettings({ minLv: filters.minLv, maxLv: filters.maxLv }), [filters.minLv, filters.maxLv]);
+  useEffect(
+    () => saveSettings({ minLv: filters.minLv, maxLv: filters.maxLv, minSpd: filters.minSpd, maxSpd: filters.maxSpd }),
+    [filters.minLv, filters.maxLv, filters.minSpd, filters.maxSpd],
+  );
   useEffect(() => {
     const { speed, ...rest } = trainParams; // speed is derived
     saveSettings({ train: rest });

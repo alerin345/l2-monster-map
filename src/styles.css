@@ -800,3 +800,27 @@ input:focus {
 .map3d-bar .top-btn {
   margin-left: auto;
 }
+
+.skills {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.skills li {
+  background: var(--panel-2);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.skills .desc {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.title.slow {
+  color: #ff8a65;
+}

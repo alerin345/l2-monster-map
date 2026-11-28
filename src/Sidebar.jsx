@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { KIND_LABEL, fmt, levelColor } from './data.js';
+import { useEffect, useMemo, useState } from 'react';
+import { KIND_LABEL, fmt, levelColor, loadSkills } from './data.js';
 import SpawnSum from './SpawnSum.jsx';
 
 const PAGE = 200;
@@ -41,6 +41,35 @@ function MonsterRow({ m, count, onClick, active }) {
         {fmt(count)}×
       </span>
     </li>
+  );
+}
+
+function Skills({ m }) {
+  const [dict, setDict] = useState(null);
+  useEffect(() => {
+    loadSkills().then(setDict);
+  }, []);
+  if (!m.sk?.length) return null;
+  const list = [];
+  for (let i = 0; i < m.sk.length; i += 2) {
+    const [id, lv] = [m.sk[i], m.sk[i + 1]];
+    const [name, desc] = dict?.[`${id}:${lv}`] || [`Skill ${id}`, ''];
+    list.push({ id, lv, name, desc });
+  }
+  return (
+    <>
+      <h3>Skille ({list.length})</h3>
+      <ul className="skills">
+        {list.map((s) => (
+          <li key={`${s.id}:${s.lv}`}>
+            <div>
+              <b>{s.name}</b> <span className="title">Lv {s.lv}</span>
+            </div>
+            {s.desc && <div className="desc">{s.desc}</div>}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -89,6 +118,10 @@ function MonsterDetails({ m, index, focusTerr, back }) {
           {fmt(m.sp)}
         </div>
         <div>
+          <span>Speed (bieg / chód)</span>
+          {m.run} / {m.walk}
+        </div>
+        <div>
           <span>Respawnów łącznie</span>
           {fmt(m.total)}
         </div>
@@ -97,6 +130,7 @@ function MonsterDetails({ m, index, focusTerr, back }) {
           {m.s.length}
         </div>
       </div>
+      <Skills m={m} />
       <h3>Gdzie i ile się respawnuje</h3>
       <ul className="areas">
         {areas.map(({ s, t, where }, i) => (
@@ -210,6 +244,12 @@ export default function Sidebar(props) {
             <button className="link" onClick={resetFilters}>
               reset
             </button>
+          </div>
+          <div className="lvl" title="Prędkość biegu potworów">
+            Speed
+            <input type="number" min="0" max="999" value={filters.minSpd} onChange={(e) => set({ minSpd: Math.max(0, +e.target.value || 0) })} />
+            –
+            <input type="number" min="0" max="999" value={filters.maxSpd} onChange={(e) => set({ maxSpd: +e.target.value || 999 })} />
           </div>
           <div className="checks">
             {Object.entries({ n: 'Potwory', r: 'Raid Bossy', m: 'Miniony', q: 'Quest Monstery', c: 'NPC' }).map(([k, label]) => (

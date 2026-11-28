@@ -231,7 +231,7 @@ const SpawnCanvas = L.Canvas.extend({
 function tipRows(rows) {
   const html = rows
     .slice(0, 12)
-    .map((r) => `<div><b>${fmt(r.count)}×</b> ${esc(r.m.n)} <span class="tl">Lv ${r.m.lv}${TAG[r.m.k] || ''}</span></div>`)
+    .map((r) => `<div><b>${fmt(r.count)}×</b> ${esc(r.m.n)} <span class="tl">Lv ${r.m.lv} · spd ${r.m.run}${TAG[r.m.k] || ''}</span></div>`)
     .join('');
   return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
 }

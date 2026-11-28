@@ -2,7 +2,7 @@ const cache = new Map();
 
 export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
-  const p = fetch(`/data/${id}.json?v=3`) // bump when the data format changes
+  const p = fetch(`/data/${id}.json?v=4`) // bump when the data format changes
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
@@ -59,8 +59,8 @@ export function buildIndex(raw) {
   });
 
   const byId = new Map();
-  const monsters = raw.monsters.map(([id, n, t, lv, k, r, ag, hp, xp, sp, spawns]) => {
-    const m = { id, n, t, lv, k, r, ag, hp, xp, sp, total: 0, s: [], terr: [], spots: [] };
+  const monsters = raw.monsters.map(([id, n, t, lv, k, r, ag, hp, xp, sp, spawns, run = 0, walk = 0, sk = []]) => {
+    const m = { id, n, t, lv, k, r, ag, hp, xp, sp, run, walk, sk, total: 0, s: [], terr: [], spots: [] };
     m.k = classify(m);
     for (const [ai, c, pts] of spawns) {
       const ter = territories[ai];
@@ -150,11 +150,13 @@ export function aggregate(territories, pass) {
   return [...agg.values()].sort((a, b) => a.m.lv - b.m.lv || a.m.n.localeCompare(b.m.n));
 }
 
-export function makeFilter({ q, minLv, maxLv, kinds, aggroOnly }) {
+export function makeFilter({ q, minLv, maxLv, minSpd = 0, maxSpd = 999, kinds, aggroOnly }) {
   const needle = q.trim().toLowerCase();
   return (m) =>
     m.lv >= minLv &&
     m.lv <= maxLv &&
+    m.run >= minSpd &&
+    m.run <= maxSpd &&
     kinds[m.k] &&
     (!aggroOnly || m.ag) &&
     (!needle || m.lname.includes(needle) || m.ltitle.includes(needle));
@@ -181,3 +183,14 @@ export function areaColor(entries) {
 }
 
 export const fmt = (n) => n.toLocaleString('pl-PL');
+
+// Names and descriptions of monster skills, "id:level" -> [name, description].
+let skillsP = null;
+export function loadSkills() {
+  if (!skillsP) {
+    skillsP = fetch('/data/skills.json?v=1')
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}));
+  }
+  return skillsP;
+}

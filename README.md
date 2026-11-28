@@ -5,7 +5,8 @@ Interaktywna mapa spawnów potworów Lineage 2 dla kronik od C1 do High Five.
 - wybór kroniki: C1, C2, C3, C4, C5, Interlude, Kamael, Hellbound, Gracia 1/2/Final/Epilogue, Freya, High Five
 - obszary spawnu na mapie, kolorowane wg poziomu potworów
 - kliknięcie w obszar lub lokację pokazuje, jakie potwory się tam respawnują i ile sztuk naraz
-- lista potworów z wyszukiwarką i filtrami (poziom, typ, tylko agresywne); domyślnie widoczne są tylko zwykłe potwory
+- lista potworów z wyszukiwarką i filtrami (poziom, prędkość biegu, typ, tylko agresywne); domyślnie widoczne są tylko zwykłe potwory
+- karta potwora: prędkość biegu i chodu oraz skille z opisami
 - karta potwora: statystyki, wszystkie miejsca spawnu z liczbą sztuk, przybliżanie mapy do wybranego miejsca
 - kliknięcie w punkt lub obszar pokazuje też sumę: liczbę mobów, poziomy, EXP, SP i HP
 - **Teren z geodaty**: prawdziwy kształt terenu z góry (cieniowana rzeźba z geodaty L2J High Five: góry, doliny, woda, mury, drogi) jako warstwa pod spawnami, z regulacją krycia
