@@ -135,6 +135,9 @@ export default function Sidebar(props) {
     clearQuery,
     focusTerr,
     togglePanel,
+    mode,
+    setMode,
+    trainPanel,
   } = props;
   const [sort, setSort] = useState('lv');
   const [limit, setLimit] = useState(PAGE);
@@ -171,6 +174,14 @@ export default function Sidebar(props) {
             </option>
           ))}
         </select>
+        <div className="tabs" role="tablist">
+          <button role="tab" aria-selected={mode === 'mobs'} className={mode === 'mobs' ? 'on' : ''} onClick={() => setMode('mobs')}>
+            Potwory
+          </button>
+          <button role="tab" aria-selected={mode === 'train'} className={mode === 'train' ? 'on' : ''} onClick={() => setMode('train')}>
+            Planer trainu
+          </button>
+        </div>
         <div className="filters">
           <input
             type="search"
@@ -222,11 +233,13 @@ export default function Sidebar(props) {
         {error && <div className="error">Nie udało się wczytać danych: {error}</div>}
         {!index && !error && <div className="muted">Wczytywanie…</div>}
 
-        {index && m && (
+        {mode === 'train' && trainPanel}
+
+        {mode === 'mobs' && index && m && (
           <MonsterDetails m={m} index={index} focusTerr={focusTerr} back={() => selectMonster(null)} />
         )}
 
-        {index && !m && query && (
+        {mode === 'mobs' && index && !m && query && (
           <div className="query">
             <button className="link" onClick={clearQuery}>
               ← lista potworów
@@ -251,7 +264,7 @@ export default function Sidebar(props) {
           </div>
         )}
 
-        {index && !m && !query && (
+        {mode === 'mobs' && index && !m && !query && (
           <>
             <div className="summary">
               <span>

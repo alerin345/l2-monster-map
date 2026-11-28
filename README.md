@@ -9,6 +9,17 @@ Interaktywna mapa spawnów potworów Lineage 2 dla kronik od C1 do High Five.
 - karta potwora: statystyki, wszystkie miejsca spawnu z liczbą sztuk, przybliżanie mapy do wybranego miejsca
 - raid bossy oznaczone na mapie, link do widoku można udostępnić (stan w adresie URL)
 
+## Planer trainu
+
+Zakładka **Planer trainu** służy do planowania zbierania trainów: tank biega i zbiera agresywne moby, a magowie zbijają je AoE.
+
+- parametry: limit celów AoE (domyślnie 16), czas, po którym mob bez uderzenia gubi aggro (domyślnie 30 s), prędkość tanka, zasięg aggro mobów, opcjonalny leash i liczenie mobów pasywnych
+- własna trasa rysowana na mapie: aplikacja liczy, ile mobów zbierze się po drodze, ile odepnie się przez zbyt długi bieg (czerwony odcinek trasy), ile zostanie w trainie, ile castów AoE trzeba oraz EXP/SP i łączne HP
+- "Najlepsze miejsca na train": automatycznie wyznaczone trasy z największą liczbą mobów dla wybranego zakresu poziomów
+- piętra lochów są rozdzielane po wysokości (Z), więc moby z innego piętra nie są doliczane
+
+Liczby są szacunkowe: moby są rozłożone równomiernie w obszarze swojego spawnu.
+
 ## Uruchomienie
 
 ```bash

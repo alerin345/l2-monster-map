@@ -1,0 +1,155 @@
+import { fmt, levelColor } from './data.js';
+import { nearestLocationName } from './train.js';
+
+const r1 = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('pl-PL');
+const k = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' mln' : n >= 1e4 ? Math.round(n / 1e3) + ' tys.' : fmt(Math.round(n)));
+
+function Num({ label, value, onChange, min = 0, step = 1, hint }) {
+  return (
+    <label className="num" title={hint}>
+      <span>{label}</span>
+      <input type="number" min={min} step={step} value={value} onChange={(e) => onChange(Math.max(min, +e.target.value || 0))} />
+    </label>
+  );
+}
+
+function Summary({ ev, params }) {
+  const over = ev.time > params.detach;
+  return (
+    <div className="train-summary">
+      <div className="stats">
+        <div>
+          <span>Długość trasy</span>
+          {fmt(Math.round(ev.length))} ({Math.round(ev.time)} s)
+        </div>
+        <div>
+          <span>Zebrane po drodze</span>~{r1(ev.collected)}
+        </div>
+        <div className={ev.lost >= 0.5 ? 'bad' : ''}>
+          <span>Odpięte (za długi bieg)</span>~{r1(ev.lost)}
+        </div>
+        <div className="good">
+          <span>W trainie na końcu</span>~{r1(ev.retained)}
+        </div>
+        <div>
+          <span>Casty AoE (po {params.limit})</span>
+          {ev.casts}
+        </div>
+        <div>
+          <span>Poziomy</span>
+          {ev.lvMin ? `${ev.lvMin}–${ev.lvMax}` : '–'}
+        </div>
+        <div>
+          <span>EXP / SP</span>
+          {k(ev.xp)} / {k(ev.sp)}
+        </div>
+        <div>
+          <span>HP do zbicia</span>
+          {k(ev.hp)}
+        </div>
+      </div>
+      {over && (
+        <div className="warn">
+          Trasa trwa {Math.round(ev.time)} s, a moby odpinają się po {params.detach} s bez uderzenia. Moby z pierwszych{' '}
+          {fmt(Math.round(ev.length - ev.keep))} jednostek trasy (czerwony odcinek) wrócą na spawn. Skróć trasę do{' '}
+          {fmt(Math.round(ev.keep))} albo odśwież aggro po drodze.
+        </div>
+      )}
+      {ev.retained > params.limit && (
+        <div className="info">
+          ~{r1(ev.retained)} mobów to więcej niż limit {params.limit} celów: potrzeba {ev.casts} castów AoE (albo kilku magów).
+        </div>
+      )}
+      {ev.monsters.length > 0 && (
+        <ul className="list">
+          {ev.monsters.slice(0, 40).map((a) => (
+            <li key={a.m.id} className="row">
+              <span className="lv" style={{ background: levelColor(a.m.lv) }}>
+                {a.m.lv}
+              </span>
+              <span className="name">
+                {a.m.n}
+                {!a.m.ag && <span className="tag tag-c">pasywny</span>}
+              </span>
+              <span className="count">~{r1(a.count)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export default function TrainPanel({ index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot }) {
+  const set = (patch) => setParams((p) => ({ ...p, ...patch }));
+  const maxLen = params.speed * params.detach;
+  return (
+    <div className="train">
+      <p className="muted">
+        Tank biegnie trasą i zbiera agresywne moby w zasięgu aggro. Moby odpinają się, jeśli biegną za tankiem dłużej niż
+        ustawiony czas bez uderzenia, więc liczą się tylko te zebrane na ostatnich {fmt(Math.round(maxLen))} jednostkach trasy.
+        Poziom mobów ustawisz filtrem Lv powyżej.
+      </p>
+      <div className="params">
+        <Num label="Limit celów AoE" value={params.limit} min={1} onChange={(v) => set({ limit: v })} />
+        <Num label="Odpięcie po (s)" value={params.detach} min={1} onChange={(v) => set({ detach: v })} hint="Czas biegu bez uderzenia, po którym mob gubi aggro" />
+        <Num label="Prędkość tanka" value={params.speed} min={1} step={5} onChange={(v) => set({ speed: v })} hint="Jednostki gry na sekundę" />
+        <Num label="Zasięg aggro" value={params.aggro} min={50} step={50} onChange={(v) => set({ aggro: v })} hint="Z jakiej odległości agresywny mob rusza za tankiem" />
+        <Num label="Leash (0 = brak)" value={params.leash} min={0} step={500} onChange={(v) => set({ leash: v })} hint="Maks. odległość od spawnu do miejsca zbicia trainu" />
+        <label className="chk">
+          <input type="checkbox" checked={params.passive} onChange={(e) => set({ passive: e.target.checked })} />
+          Licz też pasywne (tank musi je zaczepić)
+        </label>
+      </div>
+
+      <h3>Twoja trasa</h3>
+      <div className="btns">
+        <button className={drawing ? 'primary' : ''} onClick={() => setDrawing(!drawing)}>
+          {drawing ? 'Zakończ rysowanie' : route.path.length ? 'Dodawaj punkty' : 'Rysuj trasę na mapie'}
+        </button>
+        <button disabled={!route.path.length} onClick={() => setRoute((r) => ({ ...r, path: r.path.slice(0, -1) }))}>
+          Cofnij
+        </button>
+        <button disabled={!route.path.length} onClick={() => setRoute({ path: [], z: null })}>
+          Wyczyść
+        </button>
+      </div>
+      {drawing && <div className="hint">Klikaj na mapie kolejne punkty biegu tanka. Ostatni punkt = miejsce, gdzie magowie zbijają train.</div>}
+      {floors.length > 1 && route.path.length > 0 && (
+        <label className="floor">
+          Piętro / wysokość Z:{' '}
+          <select value={route.z ?? ''} onChange={(e) => setRoute((r) => ({ ...r, z: +e.target.value }))}>
+            {floors.map((f) => (
+              <option key={f.z} value={f.z}>
+                Z {f.z} (~{r1(f.n)} mobów w pobliżu)
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {evalRoute && <Summary ev={evalRoute} params={params} />}
+
+      <h3>Najlepsze miejsca na train</h3>
+      <div className="hint">
+        Automatyczne trasy o długości {fmt(Math.round(maxLen))} ({params.detach} s biegu) dla obecnych filtrów. Kliknij, by wczytać.
+      </div>
+      {!spots && <div className="muted">Liczenie…</div>}
+      {spots && !spots.length && <div className="muted">Brak agresywnych mobów dla tych filtrów.</div>}
+      <ul className="areas spots">
+        {spots?.map((s, i) => (
+          <li key={i} onClick={() => onSpot(s)}>
+            <span className="rank">{i + 1}</span>
+            <span className="name">
+              {nearestLocationName(index.locations, s.cx, s.cy) || 'Obszar'}
+              <span className="title">
+                {' '}
+                · Lv {s.lvMin}–{s.lvMax} · EXP {k(s.xp)}
+              </span>
+            </span>
+            <span className="count">~{r1(s.retained)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

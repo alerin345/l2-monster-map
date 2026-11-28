@@ -2,7 +2,7 @@ const cache = new Map();
 
 export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
-  const p = fetch(`/data/${id}.json?v=2`) // bump when the data format changes
+  const p = fetch(`/data/${id}.json?v=3`) // bump when the data format changes
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
@@ -26,9 +26,11 @@ function classify(m) {
 
 const CELL = 4096; // spatial grid cell size in game units
 
-// Builds the in-memory index from the compact v2 file (see scripts/compact.mjs).
+// Builds the in-memory index from the compact v3 file (see scripts/compact.mjs).
 export function buildIndex(raw) {
-  const territories = raw.areas.map((enc, id) => {
+  const territories = raw.areas.map((all, id) => {
+    const z = all[0];
+    const enc = all.slice(1);
     const n = enc.length / 2;
     const xy = new Float64Array(enc.length);
     let x = enc[0];
@@ -53,7 +55,7 @@ export function buildIndex(raw) {
       if (y < y0) y0 = y;
       if (y > y1) y1 = y;
     }
-    return { id, poly: n >= 3 ? xy : null, cx: sx / n, cy: sy / n, bbox: [x0, y0, x1, y1], entries: [] };
+    return { id, z, poly: n >= 3 ? xy : null, cx: sx / n, cy: sy / n, bbox: [x0, y0, x1, y1], entries: [] };
   });
 
   const byId = new Map();

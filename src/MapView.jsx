@@ -41,6 +41,81 @@ const SpawnCanvas = L.Canvas.extend({
     this._scene = scene;
     this._drawAll();
   },
+  setRoute(route) {
+    this._route = route;
+    this._drawAll();
+  },
+  // Train route: aggro corridor, part whose monsters drop aggro (red) and part kept (green).
+  _drawRoute(ctx, a, bx, by) {
+    const r = this._route;
+    if (!r || !r.path.length) return;
+    const P = r.path.map(([x, y]) => [x * a + bx, y * a + by]);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (P.length > 1) {
+      const line = (pts) => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      };
+      line(P);
+      ctx.strokeStyle = 'rgba(79, 209, 255, 0.18)';
+      ctx.lineWidth = Math.max(4, 2 * r.aggro * a);
+      ctx.stroke();
+      // split at the cut distance (game units from the start)
+      const lost = [P[0]];
+      const kept = [];
+      let d = 0;
+      for (let i = 1; i < r.path.length; i++) {
+        const seg = Math.hypot(r.path[i][0] - r.path[i - 1][0], r.path[i][1] - r.path[i - 1][1]);
+        if (!kept.length && d + seg >= r.cut) {
+          const f = seg ? (r.cut - d) / seg : 0;
+          const cx = P[i - 1][0] + (P[i][0] - P[i - 1][0]) * f;
+          const cy = P[i - 1][1] + (P[i][1] - P[i - 1][1]) * f;
+          lost.push([cx, cy]);
+          kept.push([cx, cy]);
+        }
+        (kept.length ? kept : lost).push(P[i]);
+        d += seg;
+      }
+      if (lost.length > 1 && r.cut > 0) {
+        line(lost);
+        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = '#ff5252';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (kept.length > 1) {
+        line(kept);
+        ctx.strokeStyle = '#3dff8a';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+    }
+    ctx.beginPath();
+    for (const [x, y] of P) {
+      ctx.moveTo(x + 3, y);
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    const [ex, ey] = P[P.length - 1];
+    ctx.beginPath();
+    ctx.arc(ex, ey, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffd54a';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#000';
+    ctx.stroke();
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeText('AoE', ex, ey - 17);
+    ctx.fillStyle = '#ffd54a';
+    ctx.fillText('AoE', ex, ey - 17);
+  },
   _updatePaths() {
     this._drawAll();
   },
@@ -96,6 +171,8 @@ const SpawnCanvas = L.Canvas.extend({
     }
     ctx.globalAlpha = 1;
 
+    this._drawRoute(ctx, a, bx, by);
+
     // locations
     ctx.beginPath();
     for (const l of s.locs) {
@@ -129,13 +206,13 @@ function tipRows(rows) {
   return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
 }
 
-export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation }) {
+export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const L_ = useRef({});
   const sceneRef = useRef(null);
   const cb = useRef({});
-  cb.current = { onPick, onSelect, onLocation, index, pass };
+  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint };
   const cfg = chronicle.map;
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
@@ -202,7 +279,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
           key = 'a' + h.terr.map((t) => t.id).join(',');
           html = key === lastKey ? null : tipRows(h.rows);
         }
-        map.getContainer().style.cursor = key ? 'pointer' : '';
+        map.getContainer().style.cursor = cb.current.drawing ? 'crosshair' : key ? 'pointer' : '';
         if (!key) {
           if (lastKey) tip.remove();
           lastKey = '';
@@ -219,6 +296,11 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
       lastKey = '';
     };
     const onClick = (e) => {
+      if (cb.current.drawing) {
+        const c = cfgRef.current;
+        cb.current.onRoutePoint({ x: (e.latlng.lng - c.zx) / SCALE, y: (-e.latlng.lat - c.zy) / SCALE });
+        return;
+      }
       const h = hitTest(e.latlng);
       if (!h) return;
       if (h.type === 'raid') cb.current.onSelect(h.m.id);
@@ -274,6 +356,15 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, pass]);
 
+  // Train route overlay
+  useEffect(() => {
+    L_.current.spawns.setRoute(route);
+  }, [route]);
+
+  useEffect(() => {
+    mapRef.current.getContainer().style.cursor = drawing ? 'crosshair' : '';
+  }, [drawing]);
+
   // Highlights: selected monster and clicked area
   useEffect(() => {
     const g = L_.current.hl;
@@ -314,7 +405,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     if (!focus || !focus.terr.length) return;
     const pts = [];
     for (const t of focus.terr) pts.push(toLL(t.bbox[0], t.bbox[1]), toLL(t.bbox[2], t.bbox[3]));
-    mapRef.current.flyToBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 1, duration: 0.6 });
+    mapRef.current.flyToBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: focus.maxZoom ?? 1, duration: 0.6 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
 
