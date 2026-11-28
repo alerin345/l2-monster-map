@@ -2,7 +2,7 @@ const cache = new Map();
 
 export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
-  const p = fetch(`/data/${id}.json`)
+  const p = fetch(`/data/${id}.json?v=2`) // bump when the data format changes
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
