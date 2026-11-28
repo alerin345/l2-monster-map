@@ -16,7 +16,8 @@ Zakładka **Planer trainu** służy do planowania pullowania: puller (tank, warr
 - agresywne moby w zasięgu aggro same idą za pullerem; pasywne puller musi uderzyć (zasięg zaczepiania i czas na jednego moba są ustawiane)
 - mob odpina się, jeśli biegnie za pullerem dłużej niż ustawiony czas od zebrania (domyślnie 30 s), więc liczy się tylko to, co zebrano w ostatnich sekundach pulla
 - prędkość pullera: bazowa 125 + Wind Walk 2 (+33) = 158 domyślnie; do wyboru Wind Walk 1 (+20) i Song of Wind (+20)
-- **Generuj najlepszy train**: szuka trasy z największą liczbą mobów w trainie (beam search z najgęstszych miejsc), także tylko w widocznym fragmencie mapy
+- **Generuj najlepszy train**: szuka trasy z największą liczbą mobów w trainie (beam search z najgęstszych miejsc), także tylko w widocznym fragmencie mapy albo tylko w zaznaczonych obszarach
+- zaznaczanie obszarów spawnu: klik zaznacza jeden obszar, Ctrl+klik (Cmd na Macu) dodaje lub usuwa kolejne; w planerze klik w obszar nie przełącza zakładki
 - własna trasa rysowana na mapie: zebrane, odpięte (czerwony odcinek), zostające w trainie, casty AoE przy limicie celów (domyślnie 16), EXP/SP, HP
 - lista "Najlepsze miejsca na train" dla wybranego zakresu poziomów
 - piętra lochów rozdzielane po wysokości (Z)

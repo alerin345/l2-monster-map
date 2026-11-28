@@ -41,6 +41,34 @@ const SpawnCanvas = L.Canvas.extend({
     this._scene = scene;
     this._drawAll();
   },
+  setSelection(list) {
+    this._sel = list;
+    this._drawAll();
+  },
+  // Areas selected with click / Ctrl+click.
+  _drawSelection(ctx, a, bx, by) {
+    const list = this._sel;
+    if (!list || !list.length) return;
+    ctx.beginPath();
+    for (const t of list) {
+      if (t.poly) {
+        const xy = t.poly;
+        ctx.moveTo(xy[0] * a + bx, xy[1] * a + by);
+        for (let i = 2; i < xy.length; i += 2) ctx.lineTo(xy[i] * a + bx, xy[i + 1] * a + by);
+        ctx.closePath();
+      } else {
+        const px = t.cx * a + bx;
+        const py = t.cy * a + by;
+        ctx.moveTo(px + 7, py);
+        ctx.arc(px, py, 7, 0, Math.PI * 2);
+      }
+    }
+    ctx.fillStyle = 'rgba(255, 79, 216, 0.18)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#ff4fd8';
+    ctx.stroke();
+  },
   setRoute(route) {
     this._route = route;
     this._drawAll();
@@ -171,6 +199,7 @@ const SpawnCanvas = L.Canvas.extend({
     }
     ctx.globalAlpha = 1;
 
+    this._drawSelection(ctx, a, bx, by);
     this._drawRoute(ctx, a, bx, by);
 
     // locations
@@ -206,13 +235,13 @@ function tipRows(rows) {
   return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
 }
 
-export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView }) {
+export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const L_ = useRef({});
   const sceneRef = useRef(null);
   const cb = useRef({});
-  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint, onView };
+  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint, onView, trainMode, onAreas };
   const cfg = chronicle.map;
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
@@ -305,7 +334,12 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
       if (!h) return;
       if (h.type === 'raid') cb.current.onSelect(h.m.id);
       else if (h.type === 'loc') cb.current.onLocation(h.loc);
-      else cb.current.onPick({ x: h.x, y: h.y, radius: (POINT_R + 1) * h.unit });
+      else {
+        // Ctrl/Cmd+click adds or removes areas; in the train planner a plain click selects.
+        const multi = e.originalEvent.ctrlKey || e.originalEvent.metaKey;
+        if (multi || cb.current.trainMode) cb.current.onAreas(h.terr, multi);
+        else cb.current.onPick({ x: h.x, y: h.y, radius: (POINT_R + 1) * h.unit });
+      }
     };
     map.on('mousemove', onMove);
     map.on('mouseout zoomstart movestart', onOut);
@@ -364,6 +398,11 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     L_.current.spawns.setScene(scene);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, pass]);
+
+  // Selected areas
+  useEffect(() => {
+    L_.current.spawns.setSelection(selection);
+  }, [selection]);
 
   // Train route overlay
   useEffect(() => {

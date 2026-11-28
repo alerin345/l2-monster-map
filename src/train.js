@@ -85,7 +85,8 @@ export function buildSamples(index) {
 
 // Monsters that count for trains under the current filters, split into aggressive and
 // passive. Raid bosses, minions and monsters that give no EXP are left out.
-export function trainWeights(index, S, pass, params) {
+// With `onlyTerr` (a Set of territory ids) only those spawn areas count.
+export function trainWeights(index, S, pass, params, onlyTerr = null) {
   const T = index.territories.length;
   const cntA = new Float64Array(T);
   const cntP = new Float64Array(T);
@@ -94,6 +95,9 @@ export function trainWeights(index, S, pass, params) {
   for (const t of index.territories) {
     const a = [];
     const p = [];
+    entA[t.id] = a;
+    entP[t.id] = p;
+    if (onlyTerr && !onlyTerr.has(t.id)) continue;
     for (const e of t.entries) {
       const m = e.m;
       if (m.k === 'r' || m.k === 'm' || !m.xp || !pass(m)) continue;
@@ -105,8 +109,6 @@ export function trainWeights(index, S, pass, params) {
         cntP[t.id] += e.c;
       }
     }
-    entA[t.id] = a;
-    entP[t.id] = p;
   }
   const w = new Float64Array(S.n * 2);
   for (let i = 0; i < S.n; i++) {

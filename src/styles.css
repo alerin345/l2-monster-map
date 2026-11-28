@@ -626,3 +626,14 @@ input:focus {
   align-items: baseline;
   justify-content: space-between;
 }
+
+.chk.off {
+  opacity: 0.5;
+}
+.sel-info {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sel-info b {
+  color: #ff4fd8;
+}

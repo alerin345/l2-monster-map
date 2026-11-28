@@ -41,6 +41,7 @@ export default function App() {
   const [trainParams, setTrainParams] = useState(initialTrain);
   const [optimizing, setOptimizing] = useState(false);
   const [optResult, setOptResult] = useState(null);
+  const [selArea, setSelArea] = useState(() => new Set()); // selected spawn area ids
   const viewRef = useRef(null); // visible part of the map in game coordinates
 
   // Remember chronicle, level range and train settings.
@@ -62,6 +63,7 @@ export default function App() {
     setError(null);
     setQuery(null);
     setRoute(NO_ROUTE);
+    setSelArea(new Set());
     loadChronicle(chronicleId)
       .then((ix) => alive && setIndex(ix))
       .catch((e) => alive && setError(e.message));
@@ -173,20 +175,40 @@ export default function App() {
     setFocus({ terr: [{ bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }], maxZoom: 2.5 });
   }, []);
 
+  // Area selection: plain click in the train planner selects, Ctrl/Cmd+click toggles.
+  const onAreas = useCallback((terr, multi) => {
+    if (!terr.length) return;
+    setSelArea((prev) => {
+      if (!multi) return new Set(terr.map((t) => t.id));
+      const next = new Set(prev);
+      const allIn = terr.every((t) => next.has(t.id));
+      for (const t of terr) allIn ? next.delete(t.id) : next.add(t.id);
+      return next;
+    });
+  }, []);
+  const selList = useMemo(() => (index ? [...selArea].map((id) => index.territories[id]).filter(Boolean) : []), [index, selArea]);
+  const selCount = useMemo(() => {
+    if (!weights) return 0;
+    let c = 0;
+    for (const id of selArea) c += weights.cntA[id] + weights.cntP[id];
+    return c;
+  }, [weights, selArea]);
+
   const optimize = useCallback(
-    (onlyView) => {
+    (onlyView, onlySel) => {
       if (!weights) return;
       setOptimizing(true);
       setOptResult(null);
       // let the "computing" state paint before the heavy search
       setTimeout(() => {
-        const best = optimizeTrain(index, samples, weights, tp, onlyView ? viewRef.current : null);
+        const W = onlySel ? trainWeights(index, samples, pass, tp, selArea) : weights;
+        const best = optimizeTrain(index, samples, W, tp, onlyView ? viewRef.current : null);
         setOptimizing(false);
-        setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n } : { none: true });
+        setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n, onlySel } : { none: true });
         if (best) onSpot(best);
       }, 30);
     },
-    [weights, samples, index, tp, onSpot],
+    [weights, samples, index, tp, onSpot, pass, selArea],
   );
   useEffect(() => setOptResult(null), [chronicleId]);
 
@@ -240,6 +262,9 @@ export default function App() {
               optimizing={optimizing}
               optResult={optResult}
               resetParams={() => setTrainParams(DEFAULT_TRAIN)}
+              selCount={selArea.size}
+              selMobs={selCount}
+              clearSel={() => setSelArea(new Set())}
             />
           )
         }
@@ -259,6 +284,9 @@ export default function App() {
           onRoutePoint={addPoint}
           route={routeOverlay}
           onView={(b) => (viewRef.current = b)}
+          trainMode={train}
+          selection={selList}
+          onAreas={onAreas}
         />
         {!index && !error && <div className="loading">Wczytywanie danych {chronicle.name}…</div>}
         {train && drawing && <div className="loading">Rysowanie trasy: klikaj kolejne punkty na mapie</div>}

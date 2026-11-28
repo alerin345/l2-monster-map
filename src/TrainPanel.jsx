@@ -93,8 +93,10 @@ function Summary({ ev, params }) {
 
 export default function TrainPanel(props) {
   const { index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot } = props;
-  const { onOptimize, optimizing, optResult, resetParams } = props;
+  const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel } = props;
   const [onlyView, setOnlyView] = useState(false);
+  const [onlySel, setOnlySel] = useState(false);
+  const useSel = onlySel && selCount > 0;
   const set = (patch) => setParams((p) => withSpeed({ ...p, ...patch }));
   return (
     <div className="train">
@@ -105,17 +107,33 @@ export default function TrainPanel(props) {
       </p>
 
       <div className="optimize">
-        <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView)}>
+        <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView, useSel)}>
           {optimizing ? 'Szukam najlepszej trasy…' : 'Generuj najlepszy train'}
         </button>
         <label className="chk">
           <input type="checkbox" checked={onlyView} onChange={(e) => setOnlyView(e.target.checked)} />
           Szukaj tylko w widocznym fragmencie mapy
         </label>
+        <label className={`chk${selCount ? '' : ' off'}`}>
+          <input type="checkbox" checked={useSel} disabled={!selCount} onChange={(e) => setOnlySel(e.target.checked)} />
+          Uwzględniaj tylko zaznaczone obszary
+        </label>
+        <div className="sel-info">
+          {selCount ? (
+            <>
+              Zaznaczone: <b>{selCount}</b> {selCount === 1 ? 'obszar' : 'obszarów'} (~{r1(selMobs)} mobów do trainu){' '}
+              <button className="link" onClick={clearSel}>
+                wyczyść
+              </button>
+            </>
+          ) : (
+            'Kliknij obszar na mapie, by go zaznaczyć; Ctrl+klik dodaje kolejne.'
+          )}
+        </div>
         {optResult?.none && <div className="muted">Brak mobów dla obecnych filtrów{onlyView ? ' w widocznym fragmencie mapy' : ''}.</div>}
         {optResult && !optResult.none && (
           <div className="muted">
-            Najlepszy train: ~{r1(optResult.retained)} mobów, {spotName(index, optResult)}.
+            Najlepszy train: ~{r1(optResult.retained)} mobów{optResult.onlySel ? ' z zaznaczonych obszarów' : ''}, {spotName(index, optResult)}.
           </div>
         )}
       </div>
