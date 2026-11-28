@@ -1,5 +1,5 @@
 import { fmt, levelColor } from './data.js';
-import { nearestLocationName } from './train.js';
+import { SONG_OF_WIND, WIND_WALK, nearestLocationName, withSpeed } from './train.js';
 
 const r1 = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('pl-PL');
 const k = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' mln' : n >= 1e4 ? Math.round(n / 1e3) + ' tys.' : fmt(Math.round(n)));
@@ -81,7 +81,7 @@ function Summary({ ev, params }) {
 }
 
 export default function TrainPanel({ index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot }) {
-  const set = (patch) => setParams((p) => ({ ...p, ...patch }));
+  const set = (patch) => setParams((p) => withSpeed({ ...p, ...patch }));
   const maxLen = params.speed * params.detach;
   return (
     <div className="train">
@@ -93,9 +93,26 @@ export default function TrainPanel({ index, params, setParams, route, setRoute, 
       <div className="params">
         <Num label="Limit celów AoE" value={params.limit} min={1} onChange={(v) => set({ limit: v })} />
         <Num label="Odpięcie po (s)" value={params.detach} min={1} onChange={(v) => set({ detach: v })} hint="Czas biegu bez uderzenia, po którym mob gubi aggro" />
-        <Num label="Prędkość tanka" value={params.speed} min={1} step={5} onChange={(v) => set({ speed: v })} hint="Jednostki gry na sekundę" />
+        <Num label="Bazowa prędkość tanka" value={params.baseSpeed} min={1} step={1} onChange={(v) => set({ baseSpeed: v })} hint="Prędkość bez buffów (jednostki gry na sekundę)" />
         <Num label="Zasięg aggro" value={params.aggro} min={50} step={50} onChange={(v) => set({ aggro: v })} hint="Z jakiej odległości agresywny mob rusza za tankiem" />
         <Num label="Leash (0 = brak)" value={params.leash} min={0} step={500} onChange={(v) => set({ leash: v })} hint="Maks. odległość od spawnu do miejsca zbicia trainu" />
+        <div className="buffs">
+          <label>
+            <input type="checkbox" checked={params.ww === 2} onChange={(e) => set({ ww: e.target.checked ? 2 : 0 })} />
+            Wind Walk 2 (+{WIND_WALK[2]})
+          </label>
+          <label>
+            <input type="checkbox" checked={params.ww === 1} onChange={(e) => set({ ww: e.target.checked ? 1 : 0 })} />
+            Wind Walk 1 (+{WIND_WALK[1]})
+          </label>
+          <label>
+            <input type="checkbox" checked={params.sow} onChange={(e) => set({ sow: e.target.checked })} />
+            Song of Wind (+{SONG_OF_WIND})
+          </label>
+          <div className="speed-total">
+            Prędkość tanka: <b>{params.speed}</b>
+          </div>
+        </div>
         <label className="chk">
           <input type="checkbox" checked={params.passive} onChange={(e) => set({ passive: e.target.checked })} />
           Licz też pasywne (tank musi je zaczepić)

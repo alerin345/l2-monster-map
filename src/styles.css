@@ -571,3 +571,32 @@ input:focus {
 .route-lost {
   background: repeating-linear-gradient(90deg, #ff5252 0 5px, transparent 5px 8px);
 }
+
+.buffs {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--panel-2);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.buffs label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  cursor: pointer;
+}
+.buffs input {
+  accent-color: var(--gold);
+}
+.speed-total {
+  margin-left: auto;
+  color: var(--text);
+}
+.speed-total b {
+  color: var(--gold);
+}

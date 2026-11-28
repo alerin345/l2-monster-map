@@ -6,15 +6,24 @@
 
 import { pointInPoly } from './data.js';
 
-export const DEFAULT_TRAIN = {
+// Speed buffs (flat bonus to run speed).
+export const WIND_WALK = { 0: 0, 1: 20, 2: 33 };
+export const SONG_OF_WIND = 20;
+
+// Recomputes the tank run speed from base speed and buffs.
+export const withSpeed = (p) => ({ ...p, speed: p.baseSpeed + WIND_WALK[p.ww] + (p.sow ? SONG_OF_WIND : 0) });
+
+export const DEFAULT_TRAIN = withSpeed({
   limit: 16, // AoE target limit
   detach: 30, // seconds of running without hitting before a monster drops aggro
-  speed: 165, // tank run speed, game units per second
+  baseSpeed: 125, // tank run speed without buffs; 158 with Wind Walk 2
+  ww: 2, // Wind Walk level: 0 = none, 1 = +20, 2 = +33
+  sow: false, // Song of Wind, +20
   aggro: 400, // aggro radius of monsters, game units
   leash: 0, // max distance from the spawn area to the gathering spot, 0 = no limit
   zTol: 700, // height tolerance, separates dungeon floors
   passive: false, // also count passive monsters (the tank has to tag each one)
-};
+});
 
 const BUCKET = 500;
 const MAX_SAMPLES = 80;
