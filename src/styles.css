@@ -956,3 +956,7 @@ input:focus {
   max-width: 320px;
   white-space: normal;
 }
+
+.chk.sub {
+  margin-left: 20px;
+}

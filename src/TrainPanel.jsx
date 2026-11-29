@@ -278,6 +278,12 @@ export default function TrainPanel(props) {
           <input type="checkbox" checked={params.avoidNearby} onChange={(e) => set({ avoidNearby: e.target.checked })} />
           Omijaj okolice agresywnych magów, łuczników i szybkich
         </label>
+        {params.avoidNearby && (
+          <label className="chk sub" title="Odrzuca każde koło, w którym jest choć jeden taki agresywny mob. Bez tej opcji koło zostaje, a nie liczą się tylko moby w zasięgu aggro od nich.">
+            <input type="checkbox" checked={params.clearCircle} onChange={(e) => set({ clearCircle: e.target.checked })} />
+            Całe koło bez takich mobów
+          </label>
+        )}
         <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView, useSel, 'circle')}>
           {optimizing ? 'Szukam najlepszego miejsca…' : 'Generuj najlepszy train'}
         </button>

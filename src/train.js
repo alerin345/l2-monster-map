@@ -39,6 +39,7 @@ export const DEFAULT_TRAIN = withSpeed({
   outrun: 18, // speed the puller needs over a monster to outrun it (158 vs 140)
   pullers: 1, // pullers gathering one circle together, each from its own part
   avoidNearby: true, // keep away from aggressive monsters the filters leave out (mages, archers, too fast)
+  clearCircle: false, // no such monster anywhere in a gathering circle (else only those in their aggro reach drop out)
   walls: true, // walls and cliffs from geodata block the way
   loop: 500, // radius of the loop the puller runs with the train behind him while the mages kill it
 });
@@ -532,13 +533,17 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
   const R2 = R * R;
   const inBox = (x, y) => (!bbox || (x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3])) && (!inside || inside(x, y));
   // monsters inside the circle (the ones near avoided monsters weigh nothing, see trainWeights)
+  // with P.clearCircle a circle holding an avoided monster is out (-1)
+  const strict = P.clearCircle && W.bad;
   const sumAt = (x, y, z) => {
     let s = 0;
+    let bad = false;
     forNear(S, x, y, R, (i, d2) => {
-      if (d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol) return;
+      if (bad || d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol) return;
+      if (strict && W.bad[i]) bad = true;
       s += W.w[i] + W.w[i + S.n];
     });
-    return s;
+    return bad ? -1 : s;
   };
   // Start points: weighted centre of the monsters in every cell of size R/2 and floor.
   const cell = R / 2;
@@ -598,11 +603,13 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
     const sumWalk = (x, y, z) => {
       const F = flood(G, x, y, R * DETOUR);
       let s = 0;
-        forNear(S, x, y, R, (i, d2) => {
-        if (d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol || F.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
+      let bad = false;
+      forNear(S, x, y, R, (i, d2) => {
+        if (bad || d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol || F.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
+        if (strict && W.bad[i]) bad = true;
         s += W.w[i] + W.w[i + S.n];
       });
-      return s;
+      return bad ? -1 : s;
     };
     // different places only: many start points climb to the same circle
     const uniq = [];

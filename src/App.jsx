@@ -242,7 +242,7 @@ export default function App() {
   const clusters = useMemo(
     () => (weights ? findClusters(index, samples, weights, tp, { count: 15, G, inside }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weights, samples, index, tp.radius, tp.zTol, G, inside],
+    [weights, samples, index, tp.radius, tp.zTol, tp.clearCircle, G, inside],
   );
   const evalCircle = useMemo(
     () => (weights && circle ? clusterAt(index, samples, weights, tp, circle.cx, circle.cy, circle.z, G) : null),
