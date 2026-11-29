@@ -2,7 +2,7 @@ const cache = new Map();
 
 export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
-  const p = fetch(`/data/${id}.json?v=8`) // bump when the data format changes
+  const p = fetch(`/data/${id}.json?v=9`) // bump when the data format changes
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
@@ -153,6 +153,7 @@ export function aggregate(territories, pass) {
 // Attack flags of a monster (m.atk).
 export const ATK_MAGIC = 1; // casts damage spells
 export const ATK_RANGED = 2; // attacks from a distance (archers)
+export const ATK_AOE = 512; // some damage spells hit an area
 
 // Elements of a monster's damage spells (higher bits of m.atk).
 const ELEMENTS = [
@@ -197,7 +198,7 @@ export function attackNote(m) {
   const out = [];
   if (m.atk & ATK_MAGIC) out.push('magia: ' + (magicElements(m).join(', ') || '?'));
   if (m.atk & ATK_RANGED) out.push('dystans');
-  return out.join(' · ');
+  return out.join(' · ') + (m.atk & ATK_AOE ? ' <b class="aoe">AOE Magic</b>' : '');
 }
 
 // maxRun: only monsters the puller can outrun (run speed at most this), null = any.

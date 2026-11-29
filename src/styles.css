@@ -856,3 +856,13 @@ input:focus {
   font-size: 11px;
   color: var(--muted);
 }
+
+/* monsters with area (AoE) damage spells */
+.aoe {
+  color: #ff5252;
+  font-weight: 800;
+}
+.tag-aoe {
+  background: #5a1e1e;
+  color: #ff6b6b;
+}
