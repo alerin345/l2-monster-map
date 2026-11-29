@@ -514,6 +514,9 @@ export function optimizeTrain(index, S, W, P, bbox = null, G = null, inside = nu
 // kill the pack there. Monsters are spread evenly over their area, so an area only partly
 // inside the circle counts in proportion.
 // Returns the circles holding the most monsters, best first, that do not overlap much.
+// Share of spawn areas two listed circles may have in common.
+const MAX_SHARED = 0.5;
+
 export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null, inside = null } = {}) {
   const R = Math.max(100, P.radius);
   const R2 = R * R;
@@ -555,7 +558,10 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
   }
   cand.sort((a, b) => b.s - a.s);
   // Hill climbing from the most promising start points: move the circle while it gains.
-  cand = cand.slice(0, 150).map((c) => {
+  // The start points stay candidates too: many climb to the same circle, and in a small
+  // search area the other places would be lost.
+  const starts = cand.slice(0, 150);
+  cand = starts.map((c) => {
     let { x, y, s } = c;
     for (let step = R / 4; step >= 100; step /= 2) {
       for (let moved = true, guard = 0; moved && guard < 20; guard++) {
@@ -577,6 +583,7 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
     }
     return { x, y, z: c.z, s };
   });
+  cand = cand.concat(starts);
   cand.sort((a, b) => b.s - a.s);
   if (G) {
     // walls: count only what can be walked to, then move the best circles a little more
@@ -624,13 +631,24 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
     });
     cand.sort((a, b) => b.s - a.s);
   }
+  // Circles may overlap, as long as each is a different place: its centre is at least half a
+  // radius from the others and most of the spawn areas it gathers are not those of another.
   const picked = [];
+  const mainAreas = (cl) => new Set(cl.areas.filter((a) => a.frac >= 0.5).map((a) => a.id));
   for (const c of cand) {
     if (picked.length >= count || c.s < 0.5) break;
-    if (picked.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < R && Math.abs(p.z - c.z) < P.zTol)) continue;
-    picked.push(c);
+    if (picked.some((p) => Math.hypot(p.cx - c.x, p.cy - c.y) < R / 2 && Math.abs(p.z - c.z) < P.zTol)) continue;
+    const cl = clusterAt(index, S, W, P, c.x, c.y, c.z, G);
+    const mine = mainAreas(cl);
+    const same = picked.some((p) => {
+      const theirs = mainAreas(p);
+      let common = 0;
+      for (const id of mine) if (theirs.has(id)) common++;
+      return common / Math.max(1, Math.min(mine.size, theirs.size)) > MAX_SHARED;
+    });
+    if (!same) picked.push(cl);
   }
-  return picked.map((c) => clusterAt(index, S, W, P, c.x, c.y, c.z, G));
+  return picked;
 }
 
 // What a gathering circle at (x, y) on floor z holds. With walls (G) only what can be
