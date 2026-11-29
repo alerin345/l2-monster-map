@@ -176,7 +176,7 @@ export default function TrainPanel(props) {
   const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel, selRows } = props;
   const { clusters, evalCircle, onCluster, clearCircle } = props;
   const [onlyView, setOnlyView] = useState(false);
-  const [onlySel, setOnlySel] = useState(false);
+  const [onlySel, setOnlySel] = useState(true); // applies only once some areas are selected
   const useSel = onlySel && selCount > 0;
   const set = (patch) => setParams((p) => withSpeed({ ...p, ...patch }));
   return (
@@ -202,7 +202,7 @@ export default function TrainPanel(props) {
           Szukaj tylko w widocznym fragmencie mapy
         </label>
         <label className={`chk${selCount ? '' : ' off'}`}>
-          <input type="checkbox" checked={useSel} disabled={!selCount} onChange={(e) => setOnlySel(e.target.checked)} />
+          <input type="checkbox" checked={onlySel} disabled={!selCount} onChange={(e) => setOnlySel(e.target.checked)} />
           Uwzględniaj tylko zaznaczone obszary
         </label>
         <div className="sel-info">
