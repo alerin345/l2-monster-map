@@ -844,3 +844,15 @@ input:focus {
 .spd.slow {
   color: #ff8a65;
 }
+
+/* tooltip: monsters of the area that do not pass the filters */
+.tip-off {
+  margin-top: 4px;
+  padding-top: 3px;
+  border-top: 1px solid var(--line);
+  opacity: 0.45;
+}
+.tip-off-head {
+  font-size: 11px;
+  color: var(--muted);
+}

@@ -1,10 +1,9 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { SCALE } from './chronicles.js';
-import { aggregate, areaColor, attackNote, fmt, marksHtml, territoriesNear } from './data.js';
+import { aggregate, areaColor, marksHtml, territoriesNear, tipRowsHtml } from './data.js';
 import { loadGeoIndex, regionBounds, reliefUrl } from './geo.js';
 
-const TAG = { q: ' · Quest', c: ' · NPC', r: ' · Raid Boss' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 const RAID_R = 8; // px
@@ -250,13 +249,6 @@ const SpawnCanvas = L.Canvas.extend({
   },
 });
 
-function tipRows(rows) {
-  const html = rows
-    .slice(0, 12)
-    .map((r) => `<div><b>${fmt(r.count)}×</b> ${esc(r.m.n)}${r.m.run ? ` <span class="tl">(${r.m.run})</span>` : ''}${marksHtml(r.m)} <span class="tl">Lv ${r.m.lv}${TAG[r.m.k] || ''}${r.m.atk ? ' · ' + attackNote(r.m) : ''}</span></div>`)
-    .join('');
-  return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
-}
 
 export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85 }) {
   const elRef = useRef(null);
@@ -308,7 +300,8 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
       }
       for (const l of sc.locs) if (near(l.x, l.y, LOC_R + 2)) return { type: 'loc', loc: l, x, y };
       const terr = territoriesNear(index, x, y, (POINT_R + 1) * unit).filter((t) => sc.vis.has(t));
-      return { type: 'area', terr, rows: terr.length ? aggregate(terr, pass) : [], x, y, unit };
+      if (!terr.length) return { type: 'area', terr, rows: [], others: [], x, y, unit };
+      return { type: 'area', terr, rows: aggregate(terr, pass), others: aggregate(terr, (m) => !pass(m)), x, y, unit };
     };
 
     let raf = 0;
@@ -330,7 +323,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
           html = `<b>${esc(h.loc.n)}</b>${h.loc.lv ? ` <span class="tl">Lv ${esc(h.loc.lv)}</span>` : ''}`;
         } else if (h?.rows.length) {
           key = 'a' + h.terr.map((t) => t.id).join(',');
-          html = key === lastKey ? null : tipRows(h.rows);
+          html = key === lastKey ? null : tipRowsHtml(h.rows, h.others);
         }
         map.getContainer().style.cursor = cb.current.drawing ? 'crosshair' : key ? 'pointer' : '';
         if (!key) {

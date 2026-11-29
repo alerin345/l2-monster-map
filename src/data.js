@@ -172,6 +172,26 @@ export const marksHtml = (m) =>
   (m.ag ? '<b class="aggro" title="Agresywny">!</b>' : '') +
   (m.soc ? `<b class="social" title="Social: po uderzeniu pomagają mu inne potwory (zasięg ${m.soc})">!</b>` : '');
 
+// One monster line of a map tooltip.
+export const tipRowHtml = (r) =>
+  `<div><b>${fmt(Math.round(r.count))}×</b> ${esc(r.m.n)}${r.m.run ? ` <span class="tl">(${r.m.run})</span>` : ''}${marksHtml(r.m)} <span class="tl">Lv ${r.m.lv}${TIP_TAG[r.m.k] || ''}${r.m.atk ? ' · ' + attackNote(r.m) : ''}</span></div>`;
+
+// Tooltip rows: monsters that pass the filters, then (greyed, at the end) the other monsters
+// of the same spawn areas.
+export function tipRowsHtml(rows, others = [], max = 12, maxOthers = 8) {
+  let html = rows.slice(0, max).map(tipRowHtml).join('');
+  if (rows.length > max) html += `<div class="tl">+${rows.length - max} więcej…</div>`;
+  if (others.length) {
+    html += '<div class="tip-off"><div class="tip-off-head">poza filtrami:</div>' + others.slice(0, maxOthers).map(tipRowHtml).join('');
+    if (others.length > maxOthers) html += `<div>+${others.length - maxOthers} więcej…</div>`;
+    html += '</div>';
+  }
+  return html;
+}
+
+const TIP_TAG = { q: ' · Quest', c: ' · NPC', r: ' · Raid Boss', m: ' · Minion' };
+const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+
 // Short attack description for tooltips: "magia: wiatr, ogień · dystans".
 export function attackNote(m) {
   const out = [];

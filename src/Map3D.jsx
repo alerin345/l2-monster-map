@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SCALE } from './chronicles.js';
-import { attackNote, aggregate, areaColor, fmt, marksHtml } from './data.js';
+import { aggregate, areaColor, fmt, tipRowsHtml } from './data.js';
 import { heightSampler, loadGeoIndex, reliefCanvas } from './geo.js';
 
 const U = 100; // game units per scene unit
@@ -349,12 +349,8 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
       const a = ranges[lo][1];
       if (a !== lastHover) {
         const rows = aggregate([a.t], pass);
-        tip.innerHTML =
-          `<div class="tl">Z ${fmt(Math.round(a.t.z))}</div>` +
-          rows
-            .slice(0, 10)
-            .map((x) => `<div><b>${fmt(x.count)}×</b> ${esc(x.m.n)}${x.m.run ? ` <span class="tl">(${x.m.run})</span>` : ''}${marksHtml(x.m)} <span class="tl">Lv ${x.m.lv}${x.m.ag ? '' : ' · pasywny'}${x.m.atk ? ' · ' + attackNote(x.m) : ''}</span></div>`)
-            .join('');
+        const others = aggregate([a.t], (m) => !pass(m));
+        tip.innerHTML = `<div class="tl">Z ${fmt(Math.round(a.t.z))}</div>` + tipRowsHtml(rows, others, 10, 6);
         lastHover = a;
       }
       tip.style.display = 'block';
