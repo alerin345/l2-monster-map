@@ -9,7 +9,7 @@ const RY0 = 18;
 const wallsP = new Map();
 export function loadWalls(set = 'geo') {
   if (!wallsP.has(set)) {
-    const p = fetch(`/${set}/walls.bin.gz?v=3`)
+    const p = fetch(`/${set}/walls.bin.gz?v=4`)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then(async (buf) => {
         if (!buf) return null;

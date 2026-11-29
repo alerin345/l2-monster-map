@@ -48,7 +48,7 @@ function loadHeights(set, rx, ry) {
   if (!heightCache.has(k)) {
     heightCache.set(
       k,
-      fetch(`/${set}/h/${rx}_${ry}.bin`)
+      fetch(`/${set}/h/${rx}_${ry}.bin?v=2`)
         .then((r) => (r.ok ? r.arrayBuffer() : null))
         .then((b) => (b ? new Int16Array(b) : null))
         .catch(() => null),
