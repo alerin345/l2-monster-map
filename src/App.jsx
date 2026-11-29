@@ -4,7 +4,7 @@ import Sidebar from './Sidebar.jsx';
 import TrainPanel from './TrainPanel.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
 import { aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
-import { DEFAULT_TRAIN, buildSamples, evaluateRoute, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
+import { DEFAULT_TRAIN, buildSamples, clusterAt, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
 import { loadSettings, saveSettings } from './storage.js';
 import { nearestLocationName } from './train.js';
 
@@ -65,6 +65,7 @@ export default function App() {
     saveSettings({ train: rest });
   }, [trainParams]);
   const [route, setRoute] = useState(NO_ROUTE);
+  const [circle, setCircle] = useState(null); // chosen gathering circle { cx, cy, z }
   const [drawing, setDrawing] = useState(false);
 
   const chronicle = byId[chronicleId];
@@ -76,6 +77,7 @@ export default function App() {
     setError(null);
     setQuery(null);
     setRoute(NO_ROUTE);
+    setCircle(null);
     setSelArea(new Set());
     setView3d(null);
     loadChronicle(chronicleId)
@@ -171,22 +173,45 @@ export default function App() {
     [weights, samples, index, tp.detach, tp.speed, tp.aggro, tp.leash, tp.zTol],
   );
 
+  // Gathering circles: several neighbouring spawn areas within the gathering radius.
+  const clusters = useMemo(
+    () => (weights ? findClusters(index, samples, weights, tp, { count: 15 }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [weights, samples, index, tp.radius, tp.zTol],
+  );
+  const evalCircle = useMemo(
+    () => (weights && circle ? clusterAt(index, samples, weights, tp, circle.cx, circle.cy, circle.z) : null),
+    [weights, samples, index, tp, circle],
+  );
+
   const addPoint = useCallback(
-    ({ x, y }) =>
+    ({ x, y }) => {
+      setCircle(null);
       setRoute((r) => {
         if (r.path.length) return { ...r, path: [...r.path, [x, y]] };
         const f = weights ? floorsNear(samples, weights, x, y) : [];
         return { path: [[x, y]], z: f.length ? f[0].z : null };
-      }),
+      });
+    },
     [weights, samples],
   );
 
   const onSpot = useCallback((s) => {
     setDrawing(false);
+    setCircle(null);
     setRoute({ path: s.path, z: s.z });
     const xs = s.path.map((p) => p[0]);
     const ys = s.path.map((p) => p[1]);
     setFocus({ terr: [{ bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }], maxZoom: 2.5 });
+  }, []);
+
+  // A gathering circle: shows it, selects the spawn areas mostly inside it.
+  const onCluster = useCallback((c) => {
+    setDrawing(false);
+    setRoute(NO_ROUTE);
+    setCircle({ cx: c.cx, cy: c.cy, z: c.z });
+    setSelArea(new Set(c.areas.filter((a) => a.frac >= 0.5).map((a) => a.id)));
+    setFocus({ terr: [{ bbox: [c.cx - c.r, c.cy - c.r, c.cx + c.r, c.cy + c.r] }], maxZoom: 2.5 });
   }, []);
 
   // Area selection: plain click in the train planner selects, Ctrl/Cmd+click toggles.
@@ -210,29 +235,36 @@ export default function App() {
   }, [weights, selArea]);
 
   const optimize = useCallback(
-    (onlyView, onlySel) => {
+    (onlyView, onlySel, model = 'circle') => {
       if (!weights) return;
       setOptimizing(true);
       setOptResult(null);
       // let the "computing" state paint before the heavy search
       setTimeout(() => {
         const W = onlySel ? trainWeights(index, samples, pass, tp, selArea) : weights;
-        const best = optimizeTrain(index, samples, W, tp, onlyView ? viewRef.current : null);
+        const bbox = onlyView ? viewRef.current : null;
+        const best =
+          model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox })[0] || null : optimizeTrain(index, samples, W, tp, bbox);
         setOptimizing(false);
-        setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n, onlySel } : { none: true });
-        if (best) onSpot(best);
+        setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n, onlySel, model } : { none: true });
+        if (best) (model === 'circle' ? onCluster : onSpot)(best);
       }, 30);
     },
-    [weights, samples, index, tp, onSpot, pass, selArea],
+    [weights, samples, index, tp, onSpot, onCluster, pass, selArea],
   );
   useEffect(() => setOptResult(null), [chronicleId]);
 
   const routeOverlay = useMemo(
     () =>
-      train && route.path.length
-        ? { path: route.path, aggro: tp.aggro, cut: evalRoute ? evalRoute.cut : 0 }
+      train && (route.path.length || circle)
+        ? {
+            path: route.path,
+            aggro: tp.aggro,
+            cut: evalRoute ? evalRoute.cut : 0,
+            circle: circle && { x: circle.cx, y: circle.cy, r: tp.radius },
+          }
         : null,
-    [train, route, tp.aggro, evalRoute],
+    [train, route, tp.aggro, tp.radius, evalRoute, circle],
   );
 
   return (
@@ -266,11 +298,18 @@ export default function App() {
               params={trainParams}
               setParams={setTrainParams}
               route={route}
-              setRoute={setRoute}
+              setRoute={(r) => {
+                setCircle(null);
+                setRoute(r);
+              }}
               drawing={drawing}
               setDrawing={setDrawing}
               evalRoute={evalRoute}
               spots={spots}
+              clusters={clusters}
+              evalCircle={evalCircle}
+              onCluster={onCluster}
+              clearCircle={() => setCircle(null)}
               floors={floors}
               onSpot={onSpot}
               onOptimize={optimize}

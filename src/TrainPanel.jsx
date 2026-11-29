@@ -80,23 +80,81 @@ function Summary({ ev, params }) {
           ~{r1(ev.retained)} mobów to więcej niż limit {params.limit} celów: potrzeba {ev.casts} castów AoE (albo kilku magów).
         </div>
       )}
-      {ev.monsters.length > 0 && (
-        <ul className="list">
-          {ev.monsters.slice(0, 40).map((a) => (
-            <li key={a.m.id} className="row">
-              <span className="lv" style={{ background: levelColor(a.m.lv) }}>
-                {a.m.lv}
-              </span>
-              <span className="name">
-                {a.m.n}
-                <Spd m={a.m} slow={a.m.run < params.speed} />
-                {!a.m.ag && <span className="tag tag-c">pasywny</span>}
-              </span>
-              <span className="count">~{r1(a.count)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <MonsterList monsters={ev.monsters} params={params} />
+    </div>
+  );
+}
+
+function MonsterList({ monsters, params }) {
+  if (!monsters.length) return null;
+  return (
+    <ul className="list">
+      {monsters.slice(0, 40).map((a) => (
+        <li key={a.m.id} className="row">
+          <span className="lv" style={{ background: levelColor(a.m.lv) }}>
+            {a.m.lv}
+          </span>
+          <span className="name">
+            {a.m.n}
+            <Spd m={a.m} slow={a.m.run < params.speed} />
+            {!a.m.ag && <span className="tag tag-c">pasywny</span>}
+          </span>
+          <span className="count">~{r1(a.count)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// What a gathering circle holds.
+function CircleSummary({ c, params, onClose }) {
+  const whole = c.areas.filter((a) => a.frac >= 0.5).length;
+  return (
+    <div className="train-summary">
+      <div className="params-head">
+        <h3>Zbieranie w promieniu {fmt(c.r)}</h3>
+        <button className="link" onClick={onClose}>
+          ukryj
+        </button>
+      </div>
+      <div className="stats">
+        <div className="good">
+          <span>Mobów w promieniu</span>~{r1(c.retained)}
+        </div>
+        <div>
+          <span>Obszary spawnu</span>
+          {whole}
+          {c.areas.length > whole ? ` (+${c.areas.length - whole} częściowo)` : ''}
+        </div>
+        <div>
+          <span>Casty AoE (po {params.limit})</span>
+          {c.casts}
+        </div>
+        <div>
+          <span>Poziomy</span>
+          {c.lvMin ? `${c.lvMin}–${c.lvMax}` : '–'}
+        </div>
+        <div>
+          <span>Pasywne do zaczepienia</span>~{r1(c.tags)}
+        </div>
+        <div>
+          <span>Bieg przez średnicę</span>
+          {Math.round((2 * c.r) / params.speed)} s
+        </div>
+        <div>
+          <span>EXP / SP</span>
+          {k(c.xp)} / {k(c.sp)}
+        </div>
+        <div>
+          <span>HP do zbicia</span>
+          {k(c.hp)}
+        </div>
+      </div>
+      <div className="hint">
+        Puller zbiera moby ze wszystkich obszarów spawnu w kole (zaznaczone na różowo) i ściąga je do środka (żółty punkt), gdzie
+        magowie zbijają train. Obszar tylko częściowo w kole liczy się proporcjonalnie.
+      </div>
+      <MonsterList monsters={c.monsters} params={params} />
     </div>
   );
 }
@@ -104,6 +162,7 @@ function Summary({ ev, params }) {
 export default function TrainPanel(props) {
   const { index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot } = props;
   const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel, selRows } = props;
+  const { clusters, evalCircle, onCluster, clearCircle } = props;
   const [onlyView, setOnlyView] = useState(false);
   const [onlySel, setOnlySel] = useState(false);
   const useSel = onlySel && selCount > 0;
@@ -117,9 +176,15 @@ export default function TrainPanel(props) {
       </p>
 
       <div className="optimize">
-        <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView, useSel)}>
-          {optimizing ? 'Szukam najlepszej trasy…' : 'Generuj najlepszy train'}
+        <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView, useSel, 'circle')}>
+          {optimizing ? 'Szukam najlepszego miejsca…' : 'Generuj najlepszy train'}
         </button>
+        <div className="hint">
+          Szuka koła o promieniu {fmt(params.radius)} z największą liczbą mobów (kilka sąsiednich obszarów spawnu naraz).{' '}
+          <button className="link" disabled={optimizing} onClick={() => onOptimize(onlyView, useSel, 'route')}>
+            Albo wyznacz trasę pulla z limitem {params.detach} s
+          </button>
+        </div>
         <label className="chk">
           <input type="checkbox" checked={onlyView} onChange={(e) => setOnlyView(e.target.checked)} />
           Szukaj tylko w widocznym fragmencie mapy
@@ -131,7 +196,7 @@ export default function TrainPanel(props) {
         <div className="sel-info">
           {selCount ? (
             <>
-              Zaznaczone: <b>{selCount}</b> {selCount === 1 ? 'obszar' : 'obszarów'} (~{r1(selMobs)} mobów do trainu){' '}
+              Zaznaczone: <b>{selCount}</b> {selCount === 1 ? 'obszar' : selCount % 10 >= 2 && selCount % 10 <= 4 && (selCount % 100 < 12 || selCount % 100 > 14) ? 'obszary' : 'obszarów'} (~{r1(selMobs)} mobów do trainu){' '}
               <button className="link" onClick={clearSel}>
                 wyczyść
               </button>
@@ -143,10 +208,13 @@ export default function TrainPanel(props) {
         {optResult?.none && <div className="muted">Brak mobów dla obecnych filtrów{onlyView ? ' w widocznym fragmencie mapy' : ''}.</div>}
         {optResult && !optResult.none && (
           <div className="muted">
-            Najlepszy train: ~{r1(optResult.retained)} mobów{optResult.onlySel ? ' z zaznaczonych obszarów' : ''}, {spotName(index, optResult)}.
+            Najlepszy {optResult.model === 'circle' ? 'train w promieniu' : 'trasa'}: ~{r1(optResult.retained)} mobów
+            {optResult.onlySel ? ' z zaznaczonych obszarów' : ''}, {spotName(index, optResult)}.
           </div>
         )}
       </div>
+
+      {evalCircle && <CircleSummary c={evalCircle} params={params} onClose={clearCircle} />}
 
       {selRows?.length > 0 && (
         <div className="sel-areas">
@@ -178,6 +246,14 @@ export default function TrainPanel(props) {
       </div>
       <div className="params">
         <Num label="Limit celów AoE" value={params.limit} min={1} onChange={(v) => set({ limit: v })} />
+        <Num
+          label="Promień zbierania"
+          value={params.radius}
+          min={500}
+          step={100}
+          onChange={(v) => set({ radius: v })}
+          hint="Z jakiej odległości od miejsca zbijania puller ściąga moby (jednostki gry). 4100 = np. 3 sąsiednie wielokąty w Forest of Mirrors"
+        />
         <Num label="Odpięcie po (s)" value={params.detach} min={1} onChange={(v) => set({ detach: v })} hint="Czas bez uderzenia, po którym mob gubi aggro" />
         <Num label="Bazowa prędkość pullera" value={params.baseSpeed} min={1} step={1} onChange={(v) => set({ baseSpeed: v })} hint="Prędkość bez buffów (jednostki gry na sekundę)" />
         <Num label="Zasięg aggro mobów" value={params.aggro} min={50} step={50} onChange={(v) => set({ aggro: v })} hint="Z jakiej odległości agresywny mob rusza za pullerem" />
@@ -239,6 +315,26 @@ export default function TrainPanel(props) {
       {evalRoute && <Summary ev={evalRoute} params={params} />}
 
       <h3>Najlepsze miejsca na train</h3>
+      <div className="hint">Koła o promieniu {fmt(params.radius)} z największą liczbą mobów dla obecnych filtrów. Kliknij, by pokazać.</div>
+      {!clusters && <div className="muted">Liczenie…</div>}
+      {clusters && !clusters.length && <div className="muted">Brak mobów dla tych filtrów.</div>}
+      <ul className="areas spots">
+        {clusters?.map((c, i) => (
+          <li key={i} onClick={() => onCluster(c)}>
+            <span className="rank">{i + 1}</span>
+            <span className="name">
+              {spotName(index, { cx: c.cx, cy: c.cy, top: c.monsters[0]?.m.n })}
+              <span className="title">
+                {' '}
+                · Lv {c.lvMin}–{c.lvMax} · {c.areas.filter((a) => a.frac >= 0.5).length} obsz. · EXP {k(c.xp)}
+              </span>
+            </span>
+            <span className="count">~{r1(c.retained)}</span>
+          </li>
+        ))}
+      </ul>
+
+      <h3>Najlepsze trasy pulla</h3>
       <div className="hint">Szybkie trasy na {params.detach} s pulla dla obecnych filtrów. Kliknij, by wczytać.</div>
       {!spots && <div className="muted">Liczenie…</div>}
       {spots && !spots.length && <div className="muted">Brak mobów dla tych filtrów.</div>}

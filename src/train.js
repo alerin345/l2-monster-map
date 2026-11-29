@@ -30,6 +30,7 @@ export const DEFAULT_TRAIN = withSpeed({
   tagTime: 1.5, // seconds lost per passive monster (approach + hit)
   leash: 0, // max distance from the spawn area to the gathering spot, 0 = no limit
   zTol: 700, // height tolerance, separates dungeon floors
+  radius: 4100, // gathering radius: the puller takes everything inside this circle
 });
 
 const BUCKET = 500;
@@ -213,6 +214,23 @@ export function evaluateRoute(index, S, W, path, z, P) {
     g[j < S.n ? 0 : 1] += w;
   }
 
+  return {
+    length: d,
+    runTime,
+    tagSec,
+    tags,
+    time: total,
+    cut,
+    collected,
+    retained,
+    lost: collected - retained,
+    casts: Math.ceil(retained / limit - 1e-9),
+    ...summarize(W, got),
+  };
+}
+
+// Monsters, EXP, SP and HP of what was gathered: `got` maps territory -> [aggressive, passive].
+function summarize(W, got) {
   const mons = new Map();
   let xp = 0;
   let sp = 0;
@@ -236,16 +254,6 @@ export function evaluateRoute(index, S, W, path, z, P) {
   const list = [...mons.values()].filter((a) => a.count >= 0.05).sort((a, b) => b.count - a.count);
   const lvls = list.map((a) => a.m.lv);
   return {
-    length: d,
-    runTime,
-    tagSec,
-    tags,
-    time: total,
-    cut,
-    collected,
-    retained,
-    lost: collected - retained,
-    casts: Math.ceil(retained / limit - 1e-9),
     xp,
     sp,
     hp,
@@ -454,6 +462,117 @@ export function optimizeTrain(index, S, W, P, bbox = null) {
     if (r.retained > best.retained) best = r;
   }
   return best;
+}
+
+// Gathering in a circle: the puller collects every monster whose spawn area lies within
+// `radius` of a gathering point (several neighbouring spawn areas at once), and the mages
+// kill the pack there. Monsters are spread evenly over their area, so an area only partly
+// inside the circle counts in proportion.
+// Returns the circles holding the most monsters, best first, that do not overlap much.
+export function findClusters(index, S, W, P, { count = 10, bbox = null } = {}) {
+  const R = Math.max(100, P.radius);
+  const R2 = R * R;
+  const inBox = (x, y) => !bbox || (x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3]);
+  const sumAt = (x, y, z) => {
+    let s = 0;
+    forNear(S, x, y, R, (i, d2) => {
+      if (d2 <= R2 && Math.abs(S.sz[i] - z) <= P.zTol) s += W.w[i] + W.w[i + S.n];
+    });
+    return s;
+  };
+  // Start points: weighted centre of the monsters in every cell of size R/2 and floor.
+  const cell = R / 2;
+  const cells = new Map();
+  for (let i = 0; i < S.n; i++) {
+    const wi = W.w[i] + W.w[i + S.n];
+    if (!wi) continue;
+    const k = `${Math.floor(S.sx[i] / cell)},${Math.floor(S.sy[i] / cell)},${Math.round(S.sz[i] / P.zTol)}`;
+    const c = cells.get(k);
+    if (c) {
+      c.w += wi;
+      c.x += S.sx[i] * wi;
+      c.y += S.sy[i] * wi;
+      c.z += S.sz[i] * wi;
+    } else cells.set(k, { w: wi, x: S.sx[i] * wi, y: S.sy[i] * wi, z: S.sz[i] * wi });
+  }
+  let cand = [];
+  for (const c of cells.values()) {
+    const x = c.x / c.w;
+    const y = c.y / c.w;
+    if (!inBox(x, y)) continue;
+    const z = c.z / c.w;
+    cand.push({ x, y, z, s: sumAt(x, y, z) });
+  }
+  cand.sort((a, b) => b.s - a.s);
+  // Hill climbing from the most promising start points: move the circle while it gains.
+  cand = cand.slice(0, 150).map((c) => {
+    let { x, y, s } = c;
+    for (let step = R / 4; step >= 100; step /= 2) {
+      for (let moved = true, guard = 0; moved && guard < 20; guard++) {
+        moved = false;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const nx = x + Math.cos(a) * step;
+          const ny = y + Math.sin(a) * step;
+          if (!inBox(nx, ny)) continue;
+          const ns = sumAt(nx, ny, c.z);
+          if (ns > s + 1e-9) {
+            x = nx;
+            y = ny;
+            s = ns;
+            moved = true;
+          }
+        }
+      }
+    }
+    return { x, y, z: c.z, s };
+  });
+  cand.sort((a, b) => b.s - a.s);
+  const picked = [];
+  for (const c of cand) {
+    if (picked.length >= count || c.s < 0.5) break;
+    if (picked.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < R && Math.abs(p.z - c.z) < P.zTol)) continue;
+    picked.push(c);
+  }
+  return picked.map((c) => clusterAt(index, S, W, P, c.x, c.y, c.z));
+}
+
+// What a gathering circle at (x, y) on floor z holds.
+export function clusterAt(index, S, W, P, x, y, z) {
+  const R = Math.max(100, P.radius);
+  const got = new Map(); // territory -> [aggressive, passive]
+  const inside = new Map(); // territory -> sample points inside the circle
+  let retained = 0;
+  let passive = 0;
+  forNear(S, x, y, R, (i, d2) => {
+    if (d2 > R * R || Math.abs(S.sz[i] - z) > P.zTol) return;
+    const wa = W.w[i];
+    const wp = W.w[i + S.n];
+    if (!wa && !wp) return;
+    const tid = S.st[i];
+    let g = got.get(tid);
+    if (!g) got.set(tid, (g = [0, 0]));
+    g[0] += wa;
+    g[1] += wp;
+    inside.set(tid, (inside.get(tid) || 0) + 1);
+    retained += wa + wp;
+    passive += wp;
+  });
+  const areas = [...got.entries()]
+    .map(([id, [a, p]]) => ({ id, n: a + p, frac: inside.get(id) / S.per[id] }))
+    .sort((a, b) => b.n - a.n);
+  return {
+    circle: true,
+    cx: x,
+    cy: y,
+    z,
+    r: R,
+    retained,
+    tags: passive,
+    casts: Math.ceil(retained / P.limit - 1e-9),
+    areas,
+    ...summarize(W, got),
+  };
 }
 
 export function nearestLocationName(locations, x, y) {

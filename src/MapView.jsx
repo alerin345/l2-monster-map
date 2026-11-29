@@ -77,7 +77,29 @@ const SpawnCanvas = L.Canvas.extend({
   // Train route: aggro corridor, part whose monsters drop aggro (red) and part kept (green).
   _drawRoute(ctx, a, bx, by) {
     const r = this._route;
-    if (!r || !r.path.length) return;
+    if (!r) return;
+    if (r.circle) {
+      // gathering circle: everything inside is pulled to its centre
+      const cx = r.circle.x * a + bx;
+      const cy = r.circle.y * a + by;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(6, r.circle.r * a), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(61, 255, 138, 0.08)';
+      ctx.fill();
+      ctx.setLineDash([10, 6]);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#3dff8a';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd54a';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#000';
+      ctx.stroke();
+    }
+    if (!r.path.length) return;
     const P = r.path.map(([x, y]) => [x * a + bx, y * a + by]);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
