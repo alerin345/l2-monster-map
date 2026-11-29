@@ -3,7 +3,7 @@ import MapView from './MapView.jsx';
 import Sidebar from './Sidebar.jsx';
 import TrainPanel from './TrainPanel.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
-import { aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
+import { ATK_MAGIC, ATK_RANGED, aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
 import { DEFAULT_TRAIN, buildSamples, clusterAt, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
 import { loadSettings, saveSettings } from './storage.js';
 import { nearestLocationName } from './train.js';
@@ -22,13 +22,15 @@ function readHash() {
 }
 
 // By default only regular monsters are shown.
-const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, minSpd: 0, maxSpd: 999, kinds: { n: true, r: false, m: false, q: false, c: false }, aggroOnly: false };
+const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, minSpd: 0, maxSpd: 999, kinds: { n: true, r: false, m: false, q: false, c: false }, aggroOnly: false, noMagic: true, noRanged: true };
 const initialFilters = () => ({
   ...DEFAULT_FILTERS,
   minLv: saved.minLv || DEFAULT_FILTERS.minLv,
   maxLv: saved.maxLv || DEFAULT_FILTERS.maxLv,
   minSpd: saved.minSpd ?? DEFAULT_FILTERS.minSpd,
   maxSpd: saved.maxSpd ?? DEFAULT_FILTERS.maxSpd,
+  noMagic: saved.noMagic ?? DEFAULT_FILTERS.noMagic,
+  noRanged: saved.noRanged ?? DEFAULT_FILTERS.noRanged,
 });
 const initialTrain = () => withSpeed({ ...DEFAULT_TRAIN, ...(saved.train || {}) });
 const NO_ROUTE = { path: [], z: null };
@@ -57,8 +59,16 @@ export default function App() {
   // Remember chronicle, level range and train settings.
   useEffect(() => saveSettings({ chronicle: chronicleId }), [chronicleId]);
   useEffect(
-    () => saveSettings({ minLv: filters.minLv, maxLv: filters.maxLv, minSpd: filters.minSpd, maxSpd: filters.maxSpd }),
-    [filters.minLv, filters.maxLv, filters.minSpd, filters.maxSpd],
+    () =>
+      saveSettings({
+        minLv: filters.minLv,
+        maxLv: filters.maxLv,
+        minSpd: filters.minSpd,
+        maxSpd: filters.maxSpd,
+        noMagic: filters.noMagic,
+        noRanged: filters.noRanged,
+      }),
+    [filters.minLv, filters.maxLv, filters.minSpd, filters.maxSpd, filters.noMagic, filters.noRanged],
   );
   useEffect(() => {
     const { speed, ...rest } = trainParams; // speed is derived
@@ -158,8 +168,14 @@ export default function App() {
   // ---- Train planner ----
   const tp = useDeferredValue(trainParams);
   const samples = useMemo(() => (index && train ? buildSamples(index) : null), [index, train]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const weights = useMemo(() => (samples ? trainWeights(index, samples, pass, tp) : null), [samples, index, pass, tp.passive]);
+  // Monsters that must not be in the train (magic / ranged attackers, by the filters).
+  const avoidMask = (filters.noMagic ? ATK_MAGIC : 0) | (filters.noRanged ? ATK_RANGED : 0);
+  const avoid = useMemo(() => (avoidMask ? (m) => (m.atk & avoidMask) !== 0 : null), [avoidMask]);
+  const weights = useMemo(
+    () => (samples ? trainWeights(index, samples, pass, tp, null, avoid) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [samples, index, pass, tp.passive, avoid],
+  );
   const start = route.path[0];
   const floors = useMemo(() => (weights && start ? floorsNear(samples, weights, start[0], start[1]) : []), [weights, samples, start]);
   const evalRoute = useMemo(
@@ -241,7 +257,7 @@ export default function App() {
       setOptResult(null);
       // let the "computing" state paint before the heavy search
       setTimeout(() => {
-        const W = onlySel ? trainWeights(index, samples, pass, tp, selArea) : weights;
+        const W = onlySel ? trainWeights(index, samples, pass, tp, selArea, avoid) : weights;
         const bbox = onlyView ? viewRef.current : null;
         const best =
           model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox })[0] || null : optimizeTrain(index, samples, W, tp, bbox);
@@ -250,7 +266,7 @@ export default function App() {
         if (best) (model === 'circle' ? onCluster : onSpot)(best);
       }, 30);
     },
-    [weights, samples, index, tp, onSpot, onCluster, pass, selArea],
+    [weights, samples, index, tp, onSpot, onCluster, pass, selArea, avoid],
   );
   useEffect(() => setOptResult(null), [chronicleId]);
 

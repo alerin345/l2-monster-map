@@ -826,6 +826,10 @@ input:focus {
   font-size: 12px;
   font-weight: normal;
 }
+.tag-atk {
+  background: #3a2b52;
+  color: #c9a8ff;
+}
 .title.slow,
 .spd.slow {
   color: #ff8a65;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import SpawnSum from './SpawnSum.jsx';
 import { Spd } from './Sidebar.jsx';
-import { fmt, levelColor } from './data.js';
+import { ATK_MAGIC, ATK_RANGED, fmt, levelColor } from './data.js';
 import { SONG_OF_WIND, WIND_WALK, nearestLocationName, withSpeed } from './train.js';
 
 // Name of a train spot: nearest named location, otherwise "near <main monster>".
@@ -63,6 +63,11 @@ function Summary({ ev, params }) {
           {k(ev.hp)}
         </div>
       </div>
+      {ev.danger && (
+        <div className="warn">
+          W pobliżu są agresywne potwory bijące magią lub z dystansu (odfiltrowane checkboxami): same dołączą do trainu.
+        </div>
+      )}
       {over && (
         <div className="warn">
           Pull trwa {Math.round(ev.time)} s, a moby odpinają się po {params.detach} s bez uderzenia. Moby z czerwonego odcinka
@@ -98,6 +103,8 @@ function MonsterList({ monsters, params }) {
             {a.m.n}
             <Spd m={a.m} slow={a.m.run < params.speed} />
             {!a.m.ag && <span className="tag tag-c">pasywny</span>}
+            {a.m.atk & ATK_MAGIC ? <span className="tag tag-atk">mag</span> : null}
+            {a.m.atk & ATK_RANGED ? <span className="tag tag-atk">dyst</span> : null}
           </span>
           <span className="count">~{r1(a.count)}</span>
         </li>
@@ -150,6 +157,11 @@ function CircleSummary({ c, params, onClose }) {
           {k(c.hp)}
         </div>
       </div>
+      {c.danger && (
+        <div className="warn">
+          W pobliżu są agresywne potwory bijące magią lub z dystansu (odfiltrowane checkboxami): same dołączą do trainu.
+        </div>
+      )}
       <div className="hint">
         Puller zbiera moby ze wszystkich obszarów spawnu w kole (zaznaczone na różowo) i ściąga je do środka (żółty punkt), gdzie
         magowie zbijają train. Obszar tylko częściowo w kole liczy się proporcjonalnie.

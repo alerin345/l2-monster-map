@@ -2,7 +2,7 @@ const cache = new Map();
 
 export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
-  const p = fetch(`/data/${id}.json?v=4`) // bump when the data format changes
+  const p = fetch(`/data/${id}.json?v=5`) // bump when the data format changes
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
@@ -26,7 +26,7 @@ function classify(m) {
 
 const CELL = 4096; // spatial grid cell size in game units
 
-// Builds the in-memory index from the compact v3 file (see scripts/compact.mjs).
+// Builds the in-memory index from the compact v5 file (see scripts/compact.mjs).
 export function buildIndex(raw) {
   const territories = raw.areas.map((all, id) => {
     const z = all[0];
@@ -59,8 +59,8 @@ export function buildIndex(raw) {
   });
 
   const byId = new Map();
-  const monsters = raw.monsters.map(([id, n, t, lv, k, r, ag, hp, xp, sp, spawns, run = 0, walk = 0, sk = []]) => {
-    const m = { id, n, t, lv, k, r, ag, hp, xp, sp, run, walk, sk, total: 0, s: [], terr: [], spots: [] };
+  const monsters = raw.monsters.map(([id, n, t, lv, k, r, ag, hp, xp, sp, spawns, run = 0, walk = 0, sk = [], rng = 0, atk = 0]) => {
+    const m = { id, n, t, lv, k, r, ag, hp, xp, sp, run, walk, sk, rng, atk, total: 0, s: [], terr: [], spots: [] };
     m.k = classify(m);
     for (const [ai, c, pts] of spawns) {
       const ter = territories[ai];
@@ -150,7 +150,11 @@ export function aggregate(territories, pass) {
   return [...agg.values()].sort((a, b) => a.m.lv - b.m.lv || a.m.n.localeCompare(b.m.n));
 }
 
-export function makeFilter({ q, minLv, maxLv, minSpd = 0, maxSpd = 999, kinds, aggroOnly }) {
+// Attack flags of a monster (m.atk).
+export const ATK_MAGIC = 1; // casts damage spells
+export const ATK_RANGED = 2; // attacks from a distance (archers)
+
+export function makeFilter({ q, minLv, maxLv, minSpd = 0, maxSpd = 999, kinds, aggroOnly, noMagic, noRanged }) {
   const needle = q.trim().toLowerCase();
   return (m) =>
     m.lv >= minLv &&
@@ -159,6 +163,8 @@ export function makeFilter({ q, minLv, maxLv, minSpd = 0, maxSpd = 999, kinds, a
     m.run <= maxSpd &&
     kinds[m.k] &&
     (!aggroOnly || m.ag) &&
+    (!noMagic || !(m.atk & ATK_MAGIC)) &&
+    (!noRanged || !(m.atk & ATK_RANGED)) &&
     (!needle || m.lname.includes(needle) || m.ltitle.includes(needle));
 }
 

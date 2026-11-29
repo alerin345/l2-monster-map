@@ -86,8 +86,11 @@ export function buildSamples(index) {
 
 // Monsters that count for trains under the current filters, split into aggressive and
 // passive. Raid bosses, minions and monsters that give no EXP are left out.
-// With `onlyTerr` (a Set of territory ids) only those spawn areas count.
-export function trainWeights(index, S, pass, params, onlyTerr = null) {
+// With `onlyTerr` (a Set of territory ids) only those spawn areas count. With `avoid`
+// (a monster predicate, e.g. magic or ranged attackers) spawn areas holding an aggressive
+// monster it matches are "bad": a train must not come near them, since such a monster
+// joins the train by itself.
+export function trainWeights(index, S, pass, params, onlyTerr = null, avoid = null) {
   const T = index.territories.length;
   const cntA = new Float64Array(T);
   const cntP = new Float64Array(T);
@@ -111,13 +114,23 @@ export function trainWeights(index, S, pass, params, onlyTerr = null) {
       }
     }
   }
+  const badT = new Uint8Array(T);
+  let anyBad = false;
+  if (avoid)
+    for (const t of index.territories)
+      if (t.entries.some((e) => e.m.ag && e.m.k !== 'r' && avoid(e.m))) {
+        badT[t.id] = 1;
+        anyBad = true;
+      }
   const w = new Float64Array(S.n * 2);
+  const bad = anyBad ? new Uint8Array(S.n) : null; // sample points of bad spawn areas
   for (let i = 0; i < S.n; i++) {
     const t = S.st[i];
     w[i] = cntA[t] / S.per[t];
     w[i + S.n] = cntP[t] / S.per[t];
+    if (bad && badT[t]) bad[i] = 1;
   }
-  return { w, cntA, cntP, entA, entP };
+  return { w, cntA, cntP, entA, entP, bad };
 }
 
 function forNear(S, x, y, r, fn) {
@@ -151,6 +164,16 @@ function forItems(S, W, x, y, z, P, fn) {
   });
 }
 
+// Is a sample point of a bad spawn area (see trainWeights) within r of (x, y) on floor z?
+function nearBad(S, W, x, y, z, r) {
+  if (!W.bad) return false;
+  let hit = false;
+  forNear(S, x, y, r, (i) => {
+    if (!hit && W.bad[i] && (z === null || Math.abs(S.sz[i] - z) <= 700)) hit = true;
+  });
+  return hit;
+}
+
 // Heights with monsters near a point, heaviest first (dungeon floors).
 export function floorsNear(S, W, x, y, r = 1500) {
   const hist = new Map();
@@ -170,7 +193,9 @@ export function evaluateRoute(index, S, W, path, z, P) {
   const picks = []; // [item, time picked, distance along route]
   let tags = 0; // passive monsters hit so far (expected)
   let d = 0;
+  let danger = false; // passes an aggressive monster the filters exclude
   const visit = (x, y, dist) => {
+    if (!danger && nearBad(S, W, x, y, z, P.aggro)) danger = true;
     forItems(S, W, x, y, z, P, (j) => {
       if (S.stamp[j] === gen) return;
       S.stamp[j] = gen;
@@ -225,6 +250,7 @@ export function evaluateRoute(index, S, W, path, z, P) {
     retained,
     lost: collected - retained,
     casts: Math.ceil(retained / limit - 1e-9),
+    danger,
     ...summarize(W, got),
   };
 }
@@ -300,6 +326,7 @@ function greedyRoute(S, W, x, y, z, P) {
       const a = (k / 16) * Math.PI * 2;
       const dx = Math.cos(a);
       const dy = Math.sin(a);
+      if (nearBad(S, W, x + dx * stepLen, y + dy * stepLen, z, P.aggro) || nearBad(S, W, x + (dx * stepLen) / 2, y + (dy * stepLen) / 2, z, P.aggro)) continue;
       let g = gain(x + dx * stepLen, y + dy * stepLen) + 0.5 * gain(x + dx * stepLen * 2, y + dy * stepLen * 2);
       if (hx * dx + hy * dy < -0.3) g *= 0.6; // avoid running back and forth
       if (g > best) {
@@ -310,6 +337,7 @@ function greedyRoute(S, W, x, y, z, P) {
     }
     if (best <= 0) {
       if (++idle >= 2 || (!hx && !hy)) break;
+      if (nearBad(S, W, x + hx * stepLen, y + hy * stepLen, z, P.aggro)) break;
       bx = hx;
       by = hy;
     } else idle = 0;
@@ -361,6 +389,7 @@ function beamRoute(S, W, x0, y0, z, P, beam = 8) {
         if (st.hx * dx + st.hy * dy < -0.8) continue; // no U-turns on the spot
         const nx = st.x + dx * stepLen;
         const ny = st.y + dy * stepLen;
+        if (nearBad(S, W, nx, ny, z, P.aggro) || nearBad(S, W, st.x + (dx * stepLen) / 2, st.y + (dy * stepLen) / 2, z, P.aggro)) continue;
         const mid = around(st.x + (dx * stepLen) / 2, st.y + (dy * stepLen) / 2, st.got);
         const end = around(nx, ny, st.got, new Set(mid));
         const add = mid.concat(end);
@@ -411,6 +440,7 @@ function hotspots(S, W, P, { max, sep, bbox }) {
     const x = (d.x + 0.5) * BUCKET;
     const y = (d.y + 0.5) * BUCKET;
     if (bbox && (x < bbox[0] || x > bbox[2] || y < bbox[1] || y > bbox[3])) continue;
+    if (nearBad(S, W, x, y, d.z, P.aggro)) continue;
     let s = 0;
     for (let dx = -R; dx <= R; dx++)
       for (let dy = -R; dy <= R; dy++)
@@ -439,7 +469,7 @@ function finish(index, S, W, path, z, P) {
 // Best places for a train under the current filters and parameters (fast, greedy).
 export function findSpots(index, S, W, P, count = 10) {
   const seeds = hotspots(S, W, P, { max: 60, sep: (P.speed * P.detach) / 3 });
-  const results = seeds.map((sd) => finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P));
+  const results = seeds.map((sd) => finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P)).filter((r) => !r.danger);
   results.sort((a, b) => b.retained - a.retained);
   return results.slice(0, count);
 }
@@ -454,12 +484,14 @@ export function optimizeTrain(index, S, W, P, bbox = null) {
   const uniq = new Map();
   for (const sd of seeds) uniq.set(`${sd.x},${sd.y},${sd.z}`, sd);
   // Greedy from every start point, then beam search from the 25 most promising ones.
-  const greedy = [...uniq.values()].map((sd) => ({ sd, r: finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P) }));
+  const greedy = [...uniq.values()]
+    .map((sd) => ({ sd, r: finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P) }))
+    .filter((g) => !g.r.danger);
   greedy.sort((a, b) => b.r.retained - a.r.retained);
   let best = greedy[0]?.r || null;
   for (const { sd } of greedy.slice(0, 25)) {
     const r = finish(index, S, W, beamRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P);
-    if (r.retained > best.retained) best = r;
+    if (!r.danger && (!best || r.retained > best.retained)) best = r;
   }
   return best;
 }
@@ -473,12 +505,16 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null } = {}) {
   const R = Math.max(100, P.radius);
   const R2 = R * R;
   const inBox = (x, y) => !bbox || (x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3]);
+  // monsters inside the circle; -1 when an aggressive monster the filters exclude is there
   const sumAt = (x, y, z) => {
     let s = 0;
+    let bad = false;
     forNear(S, x, y, R, (i, d2) => {
-      if (d2 <= R2 && Math.abs(S.sz[i] - z) <= P.zTol) s += W.w[i] + W.w[i + S.n];
+      if (bad || d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol) return;
+      if (W.bad && W.bad[i]) bad = true;
+      else s += W.w[i] + W.w[i + S.n];
     });
-    return s;
+    return bad ? -1 : s;
   };
   // Start points: weighted centre of the monsters in every cell of size R/2 and floor.
   const cell = R / 2;
@@ -501,7 +537,8 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null } = {}) {
     const y = c.y / c.w;
     if (!inBox(x, y)) continue;
     const z = c.z / c.w;
-    cand.push({ x, y, z, s: sumAt(x, y, z) });
+    const s = sumAt(x, y, z);
+    if (s > 0) cand.push({ x, y, z, s });
   }
   cand.sort((a, b) => b.s - a.s);
   // Hill climbing from the most promising start points: move the circle while it gains.
@@ -544,8 +581,10 @@ export function clusterAt(index, S, W, P, x, y, z) {
   const inside = new Map(); // territory -> sample points inside the circle
   let retained = 0;
   let passive = 0;
+  let danger = false;
   forNear(S, x, y, R, (i, d2) => {
     if (d2 > R * R || Math.abs(S.sz[i] - z) > P.zTol) return;
+    if (W.bad && W.bad[i]) danger = true;
     const wa = W.w[i];
     const wp = W.w[i + S.n];
     if (!wa && !wp) return;
@@ -570,6 +609,7 @@ export function clusterAt(index, S, W, P, x, y, z) {
     retained,
     tags: passive,
     casts: Math.ceil(retained / P.limit - 1e-9),
+    danger,
     areas,
     ...summarize(W, got),
   };

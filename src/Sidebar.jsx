@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { KIND_LABEL, fmt, levelColor, loadSkills } from './data.js';
+import { ATK_MAGIC, ATK_RANGED, KIND_LABEL, fmt, levelColor, loadSkills } from './data.js';
 import SpawnSum from './SpawnSum.jsx';
 
 const PAGE = 200;
@@ -36,6 +36,13 @@ export function Spd({ m, slow }) {
   );
 }
 
+// How a monster attacks: melee / ranged (with range) / magic.
+function attackLabel(m) {
+  const out = [m.atk & ATK_RANGED ? `dystans (${m.rng})` : 'wręcz'];
+  if (m.atk & ATK_MAGIC) out.push('magia');
+  return out.join(' + ');
+}
+
 function MonsterRow({ m, count, onClick, active }) {
   return (
     <li className={`row ${active ? 'active' : ''}`} onClick={onClick}>
@@ -47,6 +54,8 @@ function MonsterRow({ m, count, onClick, active }) {
         {m.t && <span className="title"> · {m.t}</span>}
         {m.k === 'q' && <span className="tag tag-q">Quest</span>}
         {m.k === 'c' && <span className="tag tag-c">NPC</span>}
+        {m.atk & ATK_MAGIC ? <span className="tag tag-atk" title="Bije magią">mag</span> : null}
+        {m.atk & ATK_RANGED ? <span className="tag tag-atk" title="Bije z dystansu">dyst</span> : null}
         {m.ag ? <span className="aggro" title="Agresywny">!</span> : null}
       </span>
       <span className="count" title="Liczba jednocześnie respawnujących się sztuk">
@@ -129,6 +138,10 @@ function MonsterDetails({ m, index, focusTerr, back }) {
         <div>
           <span>SP</span>
           {fmt(m.sp)}
+        </div>
+        <div>
+          <span>Atak</span>
+          {attackLabel(m)}
         </div>
         <div>
           <span>Speed (bieg / chód)</span>
@@ -278,6 +291,14 @@ export default function Sidebar(props) {
             <label>
               <input type="checkbox" checked={filters.aggroOnly} onChange={(e) => set({ aggroOnly: e.target.checked })} />
               Tylko agresywne
+            </label>
+            <label title="Ukrywa potwory, które rzucają ofensywne czary (Wind Strike, Aura Burn, HP Drain…)">
+              <input type="checkbox" checked={!!filters.noMagic} onChange={(e) => set({ noMagic: e.target.checked })} />
+              Bez bijących magią
+            </label>
+            <label title="Ukrywa łuczników i inne potwory atakujące z dystansu">
+              <input type="checkbox" checked={!!filters.noRanged} onChange={(e) => set({ noRanged: e.target.checked })} />
+              Bez bijących z dystansu
             </label>
           </div>
         </div>
