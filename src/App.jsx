@@ -3,7 +3,7 @@ import MapView from './MapView.jsx';
 import Sidebar from './Sidebar.jsx';
 import TrainPanel from './TrainPanel.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
-import { ATK_MAGIC, ATK_RANGED, aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
+import { ATK_MAGIC, ATK_RANGED, aggregate, loadChronicle, makeFilter, pointInPoly, territoriesNear } from './data.js';
 import { DEFAULT_TRAIN, buildSamples, clusterAt, findKiteLoop, planPulls, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
 import { loadSettings, saveSettings } from './storage.js';
 import { loadWalls } from './walk.js';
@@ -88,6 +88,12 @@ export default function App() {
   const [hiddenPulls, setHiddenPulls] = useState(() => new Set()); // pullers whose route is hidden
   useEffect(() => setHiddenPulls(new Set()), [circle]);
   const [drawing, setDrawing] = useState(false);
+  // area the best train spots are searched in, drawn by clicking its corners
+  const [searchArea, setSearchArea] = useState([]);
+  const [areaDrawing, setAreaDrawing] = useState(false);
+  // monsters the pullers leave alone: not pulled, and kept away from when aggressive
+  const [excluded, setExcluded] = useState(() => new Set(saved.excluded || []));
+  useEffect(() => saveSettings({ excluded: [...excluded] }), [excluded]);
 
   const chronicle = byId[chronicleId];
   const train = mode === 'train';
@@ -185,13 +191,24 @@ export default function App() {
   // Monsters that must not be in the train (magic / ranged attackers, by the filters).
   const avoidMask = (filters.noMagic ? ATK_MAGIC : 0) | (filters.noRanged ? ATK_RANGED : 0);
   const avoid = useMemo(
-    () => (avoidMask || maxRun !== null ? (m) => (m.atk & avoidMask) !== 0 || (maxRun !== null && m.run > maxRun) : null),
-    [avoidMask, maxRun],
+    () =>
+      avoidMask || maxRun !== null || excluded.size
+        ? (m) => (m.atk & avoidMask) !== 0 || (maxRun !== null && m.run > maxRun) || excluded.has(m.id)
+        : null,
+    [avoidMask, maxRun, excluded],
   );
+  // monsters the train planner counts: the filters minus the ones left alone
+  const trainPass = useMemo(() => (excluded.size ? (m) => pass(m) && !excluded.has(m.id) : pass), [pass, excluded]);
+  // the drawn search area as a point test (at least 3 corners)
+  const inside = useMemo(() => {
+    if (searchArea.length < 3 || areaDrawing) return null;
+    const poly = Float64Array.from(searchArea.flat());
+    return (x, y) => pointInPoly(x, y, poly);
+  }, [searchArea, areaDrawing]);
   const weights = useMemo(
-    () => (samples ? trainWeights(index, samples, pass, tp, null, avoid) : null),
+    () => (samples ? trainWeights(index, samples, trainPass, tp, null, avoid) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [samples, index, pass, tp.passive, avoid],
+    [samples, index, trainPass, tp.passive, avoid],
   );
   const start = route.path[0];
   const floors = useMemo(() => (weights && start ? floorsNear(samples, weights, start[0], start[1]) : []), [weights, samples, start]);
@@ -214,16 +231,16 @@ export default function App() {
 
   // The AoE limit does not change where the best spots are, so it is not a dependency.
   const spots = useMemo(
-    () => (weights ? findSpots(index, samples, weights, tp, 10, G) : null),
+    () => (weights ? findSpots(index, samples, weights, tp, 10, G, inside) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weights, samples, index, tp.detach, tp.speed, tp.aggro, tp.leash, tp.zTol, G],
+    [weights, samples, index, tp.detach, tp.speed, tp.aggro, tp.leash, tp.zTol, G, inside],
   );
 
   // Gathering circles: several neighbouring spawn areas within the gathering radius.
   const clusters = useMemo(
-    () => (weights ? findClusters(index, samples, weights, tp, { count: 15, G }) : null),
+    () => (weights ? findClusters(index, samples, weights, tp, { count: 15, G, inside }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weights, samples, index, tp.radius, tp.zTol, G],
+    [weights, samples, index, tp.radius, tp.zTol, G, inside],
   );
   const evalCircle = useMemo(
     () => (weights && circle ? clusterAt(index, samples, weights, tp, circle.cx, circle.cy, circle.z, G) : null),
@@ -304,16 +321,16 @@ export default function App() {
       setOptResult(null);
       // let the "computing" state paint before the heavy search
       setTimeout(() => {
-        const W = onlySel ? trainWeights(index, samples, pass, tp, selArea, avoid) : weights;
+        const W = onlySel ? trainWeights(index, samples, trainPass, tp, selArea, avoid) : weights;
         const bbox = onlyView ? viewRef.current : null;
         const best =
-          model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox, G })[0] || null : optimizeTrain(index, samples, W, tp, bbox, G);
+          model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox, G, inside })[0] || null : optimizeTrain(index, samples, W, tp, bbox, G, inside);
         setOptimizing(false);
         setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n, onlySel, model } : { none: true });
         if (best) (model === 'circle' ? onCluster : onSpot)(best);
       }, 30);
     },
-    [weights, samples, index, tp, onSpot, onCluster, pass, selArea, avoid, G],
+    [weights, samples, index, tp, onSpot, onCluster, trainPass, selArea, avoid, G, inside],
   );
   useEffect(() => setOptResult(null), [chronicleId]);
 
@@ -332,7 +349,7 @@ export default function App() {
 
   const routeOverlay = useMemo(
     () =>
-      train && (route.path.length || circle)
+      train && (route.path.length || circle || searchArea.length)
         ? {
             path: route.path,
             aggro: tp.aggro,
@@ -340,9 +357,10 @@ export default function App() {
             circle: circle && { x: circle.cx, y: circle.cy, r: tp.radius },
             pulls: circle && pulls ? pulls.filter((p, i) => !hiddenPulls.has(i)).map((p) => ({ path: p.path, stops: p.stops, color: p.color })) : null,
             kite: circle && kite,
+            area: searchArea,
           }
         : null,
-    [train, route, tp.aggro, tp.radius, evalRoute, circle, pulls, kite, hiddenPulls],
+    [train, route, tp.aggro, tp.radius, evalRoute, circle, pulls, kite, hiddenPulls, searchArea],
   );
 
   return (
@@ -388,6 +406,26 @@ export default function App() {
               clusters={clusters}
               evalCircle={evalCircle}
               pulls={pulls}
+              searchArea={searchArea}
+              areaDrawing={areaDrawing}
+              setAreaDrawing={(on) => {
+                setDrawing(false);
+                if (on) setSearchArea([]);
+                setAreaDrawing(on);
+              }}
+              clearSearchArea={() => {
+                setAreaDrawing(false);
+                setSearchArea([]);
+              }}
+              excluded={[...excluded].map((id) => index.byId.get(id)).filter(Boolean)}
+              exclude={(m) => setExcluded((s) => new Set(s).add(m.id))}
+              include={(m) =>
+                setExcluded((s) => {
+                  const n = new Set(s);
+                  n.delete(m.id);
+                  return n;
+                })
+              }
               hiddenPulls={hiddenPulls}
               togglePull={(i) =>
                 setHiddenPulls((h) => {
@@ -424,8 +462,8 @@ export default function App() {
           onPick={onPick}
           onSelect={selectMonster}
           onLocation={onLocation}
-          drawing={train && drawing}
-          onRoutePoint={addPoint}
+          drawing={train && (drawing || areaDrawing)}
+          onRoutePoint={areaDrawing ? ({ x, y }) => setSearchArea((a) => [...a, [x, y]]) : addPoint}
           route={routeOverlay}
           onView={(b) => (viewRef.current = b)}
           trainMode={train}

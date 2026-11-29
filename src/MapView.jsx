@@ -131,6 +131,29 @@ const SpawnCanvas = L.Canvas.extend({
   _drawRoute(ctx, a, bx, by) {
     const r = this._route;
     if (!r) return;
+    if (r.area?.length) {
+      // search area for the best train spots: dashed cyan outline, corners as dots
+      const P = r.area.map(([x, y]) => [x * a + bx, y * a + by]);
+      ctx.beginPath();
+      P.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (P.length > 2) {
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(79, 209, 255, 0.07)';
+        ctx.fill();
+      }
+      ctx.setLineDash([8, 5]);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#4fd1ff';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      for (const [x, y] of P) {
+        ctx.moveTo(x + 4, y);
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = '#4fd1ff';
+      ctx.fill();
+    }
     if (r.circle) {
       // gathering circle: everything inside is pulled to its centre
       const cx = r.circle.x * a + bx;

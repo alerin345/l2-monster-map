@@ -905,3 +905,46 @@ input:focus {
 .pulls li input {
   margin: 0;
 }
+
+/* search area and monsters left alone in the train planner */
+.search-area {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.search-area > button:not(.link) {
+  width: 100%;
+  padding: 6px;
+  background: var(--panel-2);
+  border: 1px dashed #4fd1ff;
+  border-radius: 6px;
+  color: #4fd1ff;
+  cursor: pointer;
+}
+.excluded {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.chip {
+  background: #3a1e1e;
+  border: 1px solid #6b2b2b;
+  color: #ffb4a8;
+  border-radius: 10px;
+  padding: 1px 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.chip small {
+  color: var(--muted);
+}
+.link.skip {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.link.skip:hover {
+  color: #ff6b5a;
+}

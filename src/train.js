@@ -432,7 +432,7 @@ function beamRoute(S, W, x0, y0, z, P, beam = 8, G = null) {
 
 // Dense starting points: monster density per bucket and floor, summed over a 5x5
 // neighbourhood, best first, at least `sep` apart. Optional bbox limits the search area.
-function hotspots(S, W, P, { max, sep, bbox }) {
+function hotspots(S, W, P, { max, sep, bbox, inside = null }) {
   const key = (bx, by, zb) => ((bx + 1024) * 2048 + (by + 1024)) * 128 + (zb + 64);
   const dens = new Map();
   for (let i = 0; i < S.n; i++) {
@@ -452,6 +452,7 @@ function hotspots(S, W, P, { max, sep, bbox }) {
     const x = (d.x + 0.5) * BUCKET;
     const y = (d.y + 0.5) * BUCKET;
     if (bbox && (x < bbox[0] || x > bbox[2] || y < bbox[1] || y > bbox[3])) continue;
+    if (inside && !inside(x, y)) continue;
     if (nearBad(S, W, x, y, d.z, P.aggro)) continue;
     let s = 0;
     for (let dx = -R; dx <= R; dx++)
@@ -479,8 +480,8 @@ function finish(index, S, W, path, z, P) {
 }
 
 // Best places for a train under the current filters and parameters (fast, greedy).
-export function findSpots(index, S, W, P, count = 10, G = null) {
-  const seeds = hotspots(S, W, P, { max: 60, sep: (P.speed * P.detach) / 3 });
+export function findSpots(index, S, W, P, count = 10, G = null, inside = null) {
+  const seeds = hotspots(S, W, P, { max: 60, sep: (P.speed * P.detach) / 3, inside });
   const results = seeds.map((sd) => finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P, G), sd.z, P)).filter((r) => !r.danger);
   results.sort((a, b) => b.retained - a.retained);
   return results.slice(0, count);
@@ -489,10 +490,10 @@ export function findSpots(index, S, W, P, count = 10, G = null) {
 // The biggest train the planner can find: beam search from the densest start points
 // (optionally only inside `bbox`, the visible part of the map), compared with greedy
 // routes so the answer is never worse than the "best spots" list.
-export function optimizeTrain(index, S, W, P, bbox = null, G = null) {
+export function optimizeTrain(index, S, W, P, bbox = null, G = null, inside = null) {
   const L = P.speed * P.detach;
   // Start points: the same ones the "best spots" list uses plus a denser set.
-  const seeds = [...hotspots(S, W, P, { max: 60, sep: L / 3, bbox }), ...hotspots(S, W, P, { max: 40, sep: L / 5, bbox })];
+  const seeds = [...hotspots(S, W, P, { max: 60, sep: L / 3, bbox, inside }), ...hotspots(S, W, P, { max: 40, sep: L / 5, bbox, inside })];
   const uniq = new Map();
   for (const sd of seeds) uniq.set(`${sd.x},${sd.y},${sd.z}`, sd);
   // Greedy from every start point, then beam search from the 25 most promising ones.
@@ -513,10 +514,10 @@ export function optimizeTrain(index, S, W, P, bbox = null, G = null) {
 // kill the pack there. Monsters are spread evenly over their area, so an area only partly
 // inside the circle counts in proportion.
 // Returns the circles holding the most monsters, best first, that do not overlap much.
-export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null } = {}) {
+export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null, inside = null } = {}) {
   const R = Math.max(100, P.radius);
   const R2 = R * R;
-  const inBox = (x, y) => !bbox || (x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3]);
+  const inBox = (x, y) => (!bbox || (x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3])) && (!inside || inside(x, y));
   // monsters inside the circle; -1 when an aggressive monster the filters exclude is there
   const sumAt = (x, y, z) => {
     let s = 0;

@@ -20,7 +20,7 @@ function Num({ label, value, onChange, min = 0, step = 1, hint }) {
   );
 }
 
-function Summary({ ev, params }) {
+function Summary({ ev, params, exclude }) {
   const over = ev.time > params.detach + 1e-6;
   const slow = ev.monsters.filter((a) => a.m.run && a.m.run < params.speed).reduce((n, a) => n + a.count, 0);
   return (
@@ -65,7 +65,7 @@ function Summary({ ev, params }) {
       </div>
       {ev.danger && (
         <div className="warn">
-          W pobliżu są agresywne potwory bijące magią lub z dystansu (odfiltrowane checkboxami): same dołączą do trainu.
+          W pobliżu są agresywne potwory, których nie pullujesz (magowie, łucznicy, za szybkie albo pominięte): same dołączą do trainu.
         </div>
       )}
       {over && (
@@ -85,12 +85,13 @@ function Summary({ ev, params }) {
           ~{r1(ev.retained)} mobów to więcej niż limit {params.limit} celów: potrzeba {ev.casts} castów AoE (albo kilku magów).
         </div>
       )}
-      <MonsterList monsters={ev.monsters} params={params} />
+      <MonsterList monsters={ev.monsters} params={params} exclude={exclude} />
     </div>
   );
 }
 
-function MonsterList({ monsters, params }) {
+// `exclude(m)`: the "do not pull" button of a row
+function MonsterList({ monsters, params, exclude }) {
   if (!monsters.length) return null;
   return (
     <ul className="list">
@@ -108,6 +109,11 @@ function MonsterList({ monsters, params }) {
             {a.m.atk & ATK_RANGED ? <span className="tag tag-atk">dyst</span> : null}
           </span>
           <span className="count">~{r1(a.count)}</span>
+          {exclude && (
+            <button className="link skip" title="Nie pulluj tego moba: planer go pominie, a od agresywnego trzyma się z dala" onClick={() => exclude(a.m)}>
+              ✕
+            </button>
+          )}
         </li>
       ))}
     </ul>
@@ -115,7 +121,7 @@ function MonsterList({ monsters, params }) {
 }
 
 // What a gathering circle holds.
-function CircleSummary({ c, pulls, kite, hidden, toggle, params, onClose }) {
+function CircleSummary({ c, pulls, kite, hidden, toggle, params, onClose, exclude }) {
   const whole = c.areas.filter((a) => a.frac >= 0.5).length;
   return (
     <div className="train-summary">
@@ -160,7 +166,7 @@ function CircleSummary({ c, pulls, kite, hidden, toggle, params, onClose }) {
       </div>
       {c.danger && (
         <div className="warn">
-          W pobliżu są agresywne potwory bijące magią lub z dystansu (odfiltrowane checkboxami): same dołączą do trainu.
+          W pobliżu są agresywne potwory, których nie pullujesz (magowie, łucznicy, za szybkie albo pominięte): same dołączą do trainu.
         </div>
       )}
       <div className="hint">
@@ -196,7 +202,7 @@ function CircleSummary({ c, pulls, kite, hidden, toggle, params, onClose }) {
           ))}
         </ul>
       )}
-      <MonsterList monsters={c.monsters} params={params} />
+      <MonsterList monsters={c.monsters} params={params} exclude={exclude} />
     </div>
   );
 }
@@ -205,6 +211,7 @@ export default function TrainPanel(props) {
   const { index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot } = props;
   const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel, selRows } = props;
   const { clusters, evalCircle, onCluster, clearCircle, pulls, kite, hiddenPulls, togglePull } = props;
+  const { searchArea, areaDrawing, setAreaDrawing, clearSearchArea, excluded, exclude, include } = props;
   const [onlyView, setOnlyView] = useState(false);
   const [onlySel, setOnlySel] = useState(true); // applies only once some areas are selected
   const useSel = onlySel && selCount > 0;
@@ -218,6 +225,43 @@ export default function TrainPanel(props) {
       </p>
 
       <div className="optimize">
+        <div className="search-area">
+          {areaDrawing ? (
+            <>
+              <span className="muted">Klikaj na mapie narożniki obszaru ({searchArea.length}).</span>{' '}
+              <button className="link" disabled={searchArea.length < 3} onClick={() => setAreaDrawing(false)}>
+                Zakończ
+              </button>{' '}
+              <button className="link" onClick={clearSearchArea}>
+                Anuluj
+              </button>
+            </>
+          ) : searchArea.length >= 3 ? (
+            <>
+              Szukam tylko w narysowanym obszarze (niebieski).{' '}
+              <button className="link" onClick={() => setAreaDrawing(true)}>
+                Narysuj od nowa
+              </button>{' '}
+              <button className="link" onClick={clearSearchArea}>
+                Usuń
+              </button>
+            </>
+          ) : (
+            <button onClick={() => setAreaDrawing(true)} title="Najlepsze miejsca na train i generowanie będą szukane tylko w tym obszarze">
+              Zaznacz obszar wyszukiwania
+            </button>
+          )}
+        </div>
+        {excluded.length > 0 && (
+          <div className="excluded">
+            <span className="muted">Nie pullujesz:</span>
+            {excluded.map((m) => (
+              <button key={m.id} className="chip" title="Kliknij, by znów pullować" onClick={() => include(m)}>
+                {m.n} <small>Lv {m.lv}</small> ✕
+              </button>
+            ))}
+          </div>
+        )}
         <Num
           label="Liczba pullerów"
           value={params.pullers}
@@ -267,7 +311,7 @@ export default function TrainPanel(props) {
         )}
       </div>
 
-      {evalCircle && <CircleSummary c={evalCircle} pulls={pulls} kite={kite} hidden={hiddenPulls} toggle={togglePull} params={params} onClose={clearCircle} />}
+      {evalCircle && <CircleSummary c={evalCircle} pulls={pulls} kite={kite} hidden={hiddenPulls} toggle={togglePull} params={params} onClose={clearCircle} exclude={exclude} />}
 
       {selRows?.length > 0 && (
         <div className="sel-areas">
@@ -284,6 +328,9 @@ export default function TrainPanel(props) {
                   {!r.m.ag && <span className="tag tag-c">pasywny</span>}
                 </span>
                 <span className="count">{fmt(r.count)}×</span>
+                <button className="link skip" title="Nie pulluj tego moba" onClick={() => exclude(r.m)}>
+                  ✕
+                </button>
               </li>
             ))}
           </ul>
@@ -380,7 +427,7 @@ export default function TrainPanel(props) {
           </select>
         </label>
       )}
-      {evalRoute && <Summary ev={evalRoute} params={params} />}
+      {evalRoute && <Summary ev={evalRoute} params={params} exclude={exclude} />}
 
       <h3>Najlepsze miejsca na train</h3>
       <div className="hint">Koła o promieniu {fmt(params.radius)} z największą liczbą mobów dla obecnych filtrów. Kliknij, by pokazać.</div>
