@@ -7,6 +7,7 @@ import { ATK_MAGIC, ATK_RANGED, aggregate, loadChronicle, makeFilter, territorie
 import { DEFAULT_TRAIN, buildSamples, clusterAt, findKiteLoop, planPulls, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
 import { loadSettings, saveSettings } from './storage.js';
 import { loadWalls } from './walk.js';
+import { GEO_SETS } from './geo.js';
 import { nearestLocationName } from './train.js';
 
 // three.js is loaded only when the 3D view is opened
@@ -56,6 +57,9 @@ export default function App() {
   const [showGeo, setShowGeo] = useState(saved.geo ?? true); // terrain relief from geodata
   const [geoOpacity, setGeoOpacity] = useState(saved.geoOpacity ?? 0.85);
   const [showAreas, setShowAreas] = useState(saved.areas ?? true); // spawn area polygons
+  // geodata set used by the terrain, the 3D view and every planner
+  const [geoSet, setGeoSet] = useState(GEO_SETS.some((g) => g.id === saved.geoSet) ? saved.geoSet : 'geo');
+  useEffect(() => saveSettings({ geoSet }), [geoSet]);
   useEffect(() => saveSettings({ areas: showAreas }), [showAreas]);
   useEffect(() => saveSettings({ geo: showGeo, geoOpacity }), [showGeo, geoOpacity]);
   const viewRef = useRef(null); // visible part of the map in game coordinates
@@ -195,19 +199,25 @@ export default function App() {
     () => (weights && route.path.length ? evaluateRoute(index, samples, weights, route.path, route.z, tp) : null),
     [weights, samples, index, route, tp],
   );
-  // The AoE limit does not change where the best spots are, so it is not a dependency.
-  const spots = useMemo(
-    () => (weights ? findSpots(index, samples, weights, tp) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weights, samples, index, tp.detach, tp.speed, tp.aggro, tp.leash, tp.zTol],
-  );
-
-  // Walls and cliffs from geodata, loaded with the train planner.
+  // Walls and cliffs of the chosen geodata set, loaded with the train planner.
   const [wallGrid, setWallGrid] = useState(null);
   useEffect(() => {
-    if (train) loadWalls().then(setWallGrid);
-  }, [train]);
+    if (!train) return;
+    let alive = true;
+    setWallGrid(null);
+    loadWalls(geoSet).then((g) => alive && setWallGrid(g));
+    return () => {
+      alive = false;
+    };
+  }, [train, geoSet]);
   const G = tp.walls ? wallGrid : null;
+
+  // The AoE limit does not change where the best spots are, so it is not a dependency.
+  const spots = useMemo(
+    () => (weights ? findSpots(index, samples, weights, tp, 10, G) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [weights, samples, index, tp.detach, tp.speed, tp.aggro, tp.leash, tp.zTol, G],
+  );
 
   // Gathering circles: several neighbouring spawn areas within the gathering radius.
   const clusters = useMemo(
@@ -297,7 +307,7 @@ export default function App() {
         const W = onlySel ? trainWeights(index, samples, pass, tp, selArea, avoid) : weights;
         const bbox = onlyView ? viewRef.current : null;
         const best =
-          model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox, G })[0] || null : optimizeTrain(index, samples, W, tp, bbox);
+          model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox, G })[0] || null : optimizeTrain(index, samples, W, tp, bbox, G);
         setOptimizing(false);
         setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n, onlySel, model } : { none: true });
         if (best) (model === 'circle' ? onCluster : onSpot)(best);
@@ -423,6 +433,7 @@ export default function App() {
           onAreas={onAreas}
           showGeo={showGeo}
           showAreas={showAreas}
+          geoSet={geoSet}
           geoOpacity={geoOpacity}
         />
         <div className="geo-ctl" title="Prawdziwy teren z geodaty L2J (High Five)">
@@ -431,6 +442,13 @@ export default function App() {
             Teren
           </label>
           {showGeo && <input type="range" min="0.2" max="1" step="0.05" value={geoOpacity} onChange={(e) => setGeoOpacity(+e.target.value)} />}
+          <select value={geoSet} onChange={(e) => setGeoSet(e.target.value)} title="Geodata użyta przez teren, widok 3D i wszystkie algorytmy planera trainu">
+            {GEO_SETS.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
           <label title="Pokazuje lub ukrywa wielokąty obszarów spawnu">
             <input type="checkbox" checked={showAreas} onChange={(e) => setShowAreas(e.target.checked)} />
             Wielokąty
@@ -454,6 +472,7 @@ export default function App() {
               routeZ={route.z}
               selection={selList}
               plan={plan3d}
+              geoSet={geoSet}
               title={nearestLocationName(index.locations, (view3d[0] + view3d[2]) / 2, (view3d[1] + view3d[3]) / 2)}
               onClose={() => setView3d(null)}
             />

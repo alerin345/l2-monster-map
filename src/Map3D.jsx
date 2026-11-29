@@ -66,7 +66,7 @@ function label(text) {
   return s;
 }
 
-export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection, plan, title, onClose }) {
+export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection, plan, title, onClose, geoSet = 'geo' }) {
   const hostRef = useRef(null);
   const tipRef = useRef(null);
   const apiRef = useRef({});
@@ -136,7 +136,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     if (groundMode === 'geo') {
       setTerrainNote('Wczytywanie terenu…');
       (async () => {
-        const gi = await loadGeoIndex();
+        const gi = await loadGeoIndex(geoSet);
         if (!alive) return;
         if (!gi) {
           setTerrainNote('Brak danych terenu: płaska mapa.');
@@ -497,7 +497,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     };
     // the scene is rebuilt only when the region or data change; sliders update it in place
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, index, pass, bbox, route, routeZ, selection, plan, groundMode]);
+  }, [cfg, index, pass, bbox, route, routeZ, selection, plan, groundMode, geoSet]);
 
   useEffect(() => {
     if (apiRef.current.lift) apiRef.current.lift.scale.y = exag;

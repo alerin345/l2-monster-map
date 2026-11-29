@@ -6,10 +6,10 @@ const CELL = 128;
 const RX0 = 20;
 const RY0 = 18;
 
-let wallsP = null;
-export function loadWalls() {
-  if (!wallsP) {
-    wallsP = fetch('/geo/walls.bin.gz?v=3')
+const wallsP = new Map();
+export function loadWalls(set = 'geo') {
+  if (!wallsP.has(set)) {
+    const p = fetch(`/${set}/walls.bin.gz?v=3`)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then(async (buf) => {
         if (!buf) return null;
@@ -22,8 +22,9 @@ export function loadWalls() {
         return parseWalls(bytes);
       })
       .catch(() => null);
+    wallsP.set(set, p);
   }
-  return wallsP;
+  return wallsP.get(set);
 }
 
 // Grid from the decompressed file.
@@ -187,7 +188,7 @@ export function flood(G, x, y, maxDist) {
 }
 
 // Is the straight line between two points walkable on the grid?
-function clear(G, [ax, ay], [bx, by]) {
+export function clear(G, [ax, ay], [bx, by]) {
   const len = Math.hypot(bx - ax, by - ay);
   const n = Math.max(1, Math.ceil(len / (CELL / 2)));
   let [px, py] = G.toCell(ax, ay);

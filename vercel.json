@@ -19,7 +19,7 @@
       ]
     },
     {
-      "source": "/geo/(.*)",
+      "source": "/(geo|geo2)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

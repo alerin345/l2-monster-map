@@ -6,3 +6,5 @@ dist
 scripts/
 # raw geodata (local only, ~GB)
 geodata/
+# alternative raw geodata (local only)
+geodatav2/

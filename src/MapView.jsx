@@ -385,7 +385,7 @@ const loadAbsent = () =>
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null));
 
-export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85, showAreas = true }) {
+export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85, showAreas = true, geoSet = 'geo' }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const L_ = useRef({});
@@ -582,17 +582,17 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
         const want = hi && view.intersects(o.getBounds());
         if (want !== o._hi) {
           o._hi = want;
-          o.setUrl(reliefUrl(o._rx, o._ry, want));
+          o.setUrl(reliefUrl(o._rx, o._ry, want, geoSet));
         }
       }
     };
-    loadGeoIndex().then((idx) => {
+    loadGeoIndex(geoSet).then((idx) => {
       if (!alive || !idx) return;
       const c = cfgRef.current;
       const ll = (x, y) => [-(c.zy + y * SCALE), c.zx + x * SCALE];
       for (const [rx, ry] of idx.regions) {
         const [x0, y0, x1, y1] = regionBounds(rx, ry);
-        const o = L.imageOverlay(reliefUrl(rx, ry, false), [ll(x0, y1), ll(x1, y0)], { pane: 'geo', opacity: geoOpacity, interactive: false });
+        const o = L.imageOverlay(reliefUrl(rx, ry, false, geoSet), [ll(x0, y1), ll(x1, y0)], { pane: 'geo', opacity: geoOpacity, interactive: false });
         o._rx = rx;
         o._ry = ry;
         o._hi = false;
@@ -610,7 +610,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
       L_.current.geo = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showGeo, cfg]);
+  }, [showGeo, cfg, geoSet]);
 
   useEffect(() => {
     for (const o of L_.current.geo || []) o.setOpacity(geoOpacity);

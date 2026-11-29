@@ -10,7 +10,7 @@
 // All counts are expected values: monsters are spread evenly over their spawn area.
 
 import { pointInPoly } from './data.js';
-import { flood } from './walk.js';
+import { clear, flood } from './walk.js';
 
 // With walls (geodata), monsters count for a circle only when they can be walked to from
 // its centre within this many times the radius.
@@ -302,7 +302,7 @@ const stepLength = (P) => Math.max(100, Math.min(P.aggro, P.passive ? P.tagRange
 
 // Greedy route: keep stepping in the direction that picks up the most new monsters
 // until the time budget (aggro timer) runs out.
-function greedyRoute(S, W, x, y, z, P) {
+function greedyRoute(S, W, x, y, z, P, G = null) {
   const stepLen = stepLength(P);
   const gen = ++S.gen;
   const take = (px, py) => {
@@ -336,6 +336,7 @@ function greedyRoute(S, W, x, y, z, P) {
       const dx = Math.cos(a);
       const dy = Math.sin(a);
       if (nearBad(S, W, x + dx * stepLen, y + dy * stepLen, z, P.aggro) || nearBad(S, W, x + (dx * stepLen) / 2, y + (dy * stepLen) / 2, z, P.aggro)) continue;
+      if (G && !clear(G, [x, y], [x + dx * stepLen, y + dy * stepLen])) continue; // a wall in the way
       let g = gain(x + dx * stepLen, y + dy * stepLen) + 0.5 * gain(x + dx * stepLen * 2, y + dy * stepLen * 2);
       if (hx * dx + hy * dy < -0.3) g *= 0.6; // avoid running back and forth
       if (g > best) {
@@ -347,6 +348,7 @@ function greedyRoute(S, W, x, y, z, P) {
     if (best <= 0) {
       if (++idle >= 2 || (!hx && !hy)) break;
       if (nearBad(S, W, x + hx * stepLen, y + hy * stepLen, z, P.aggro)) break;
+      if (G && !clear(G, [x, y], [x + hx * stepLen, y + hy * stepLen])) break;
       bx = hx;
       by = hy;
     } else idle = 0;
@@ -363,7 +365,7 @@ function greedyRoute(S, W, x, y, z, P) {
 // Beam search from one start point: keeps the `beam` best partial routes at every step
 // and extends each in 24 directions, within the time budget (aggro timer), so
 // everything gathered is still in the train at the end.
-function beamRoute(S, W, x0, y0, z, P, beam = 8) {
+function beamRoute(S, W, x0, y0, z, P, beam = 8, G = null) {
   const stepLen = stepLength(P);
   const DIRS = 24;
   const around = (px, py, have, extra) => {
@@ -399,6 +401,7 @@ function beamRoute(S, W, x0, y0, z, P, beam = 8) {
         const nx = st.x + dx * stepLen;
         const ny = st.y + dy * stepLen;
         if (nearBad(S, W, nx, ny, z, P.aggro) || nearBad(S, W, st.x + (dx * stepLen) / 2, st.y + (dy * stepLen) / 2, z, P.aggro)) continue;
+        if (G && !clear(G, [st.x, st.y], [nx, ny])) continue; // a wall in the way
         const mid = around(st.x + (dx * stepLen) / 2, st.y + (dy * stepLen) / 2, st.got);
         const end = around(nx, ny, st.got, new Set(mid));
         const add = mid.concat(end);
@@ -476,9 +479,9 @@ function finish(index, S, W, path, z, P) {
 }
 
 // Best places for a train under the current filters and parameters (fast, greedy).
-export function findSpots(index, S, W, P, count = 10) {
+export function findSpots(index, S, W, P, count = 10, G = null) {
   const seeds = hotspots(S, W, P, { max: 60, sep: (P.speed * P.detach) / 3 });
-  const results = seeds.map((sd) => finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P)).filter((r) => !r.danger);
+  const results = seeds.map((sd) => finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P, G), sd.z, P)).filter((r) => !r.danger);
   results.sort((a, b) => b.retained - a.retained);
   return results.slice(0, count);
 }
@@ -486,7 +489,7 @@ export function findSpots(index, S, W, P, count = 10) {
 // The biggest train the planner can find: beam search from the densest start points
 // (optionally only inside `bbox`, the visible part of the map), compared with greedy
 // routes so the answer is never worse than the "best spots" list.
-export function optimizeTrain(index, S, W, P, bbox = null) {
+export function optimizeTrain(index, S, W, P, bbox = null, G = null) {
   const L = P.speed * P.detach;
   // Start points: the same ones the "best spots" list uses plus a denser set.
   const seeds = [...hotspots(S, W, P, { max: 60, sep: L / 3, bbox }), ...hotspots(S, W, P, { max: 40, sep: L / 5, bbox })];
@@ -494,12 +497,12 @@ export function optimizeTrain(index, S, W, P, bbox = null) {
   for (const sd of seeds) uniq.set(`${sd.x},${sd.y},${sd.z}`, sd);
   // Greedy from every start point, then beam search from the 25 most promising ones.
   const greedy = [...uniq.values()]
-    .map((sd) => ({ sd, r: finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P) }))
+    .map((sd) => ({ sd, r: finish(index, S, W, greedyRoute(S, W, sd.x, sd.y, sd.z, P, G), sd.z, P) }))
     .filter((g) => !g.r.danger);
   greedy.sort((a, b) => b.r.retained - a.r.retained);
   let best = greedy[0]?.r || null;
   for (const { sd } of greedy.slice(0, 25)) {
-    const r = finish(index, S, W, beamRoute(S, W, sd.x, sd.y, sd.z, P), sd.z, P);
+    const r = finish(index, S, W, beamRoute(S, W, sd.x, sd.y, sd.z, P, 8, G), sd.z, P);
     if (!r.danger && (!best || r.retained > best.retained)) best = r;
   }
   return best;
