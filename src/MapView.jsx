@@ -285,7 +285,7 @@ const SpawnCanvas = L.Canvas.extend({
 // Per chronicle, the map cells of lands it does not have (public/data/absent.json).
 let absentP = null;
 const loadAbsent = () =>
-  (absentP ||= fetch('/data/absent.json?v=1')
+  (absentP ||= fetch('/data/absent.json?v=2')
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null));
 
