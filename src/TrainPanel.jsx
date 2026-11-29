@@ -115,7 +115,7 @@ function MonsterList({ monsters, params }) {
 }
 
 // What a gathering circle holds.
-function CircleSummary({ c, params, onClose }) {
+function CircleSummary({ c, pulls, params, onClose }) {
   const whole = c.areas.filter((a) => a.frac >= 0.5).length;
   return (
     <div className="train-summary">
@@ -167,6 +167,19 @@ function CircleSummary({ c, params, onClose }) {
         Puller zbiera moby ze wszystkich obszarów spawnu w kole (zaznaczone na różowo) i ściąga je do środka (żółty punkt), gdzie
         magowie zbijają train. Obszar tylko częściowo w kole liczy się proporcjonalnie.
       </div>
+      {pulls?.length > 0 && (
+        <ul className="pulls">
+          {pulls.map((p, i) => (
+            <li key={i}>
+              <span className="swatch" style={{ background: p.color }} />
+              <b>Puller {i + 1}</b>
+              <span>
+                ~{r1(p.mobs)} mobów · trasa {fmt(Math.round(p.length))} · ~{Math.round(p.time)} s
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <MonsterList monsters={c.monsters} params={params} />
     </div>
   );
@@ -175,7 +188,7 @@ function CircleSummary({ c, params, onClose }) {
 export default function TrainPanel(props) {
   const { index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot } = props;
   const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel, selRows } = props;
-  const { clusters, evalCircle, onCluster, clearCircle } = props;
+  const { clusters, evalCircle, onCluster, clearCircle, pulls } = props;
   const [onlyView, setOnlyView] = useState(false);
   const [onlySel, setOnlySel] = useState(true); // applies only once some areas are selected
   const useSel = onlySel && selCount > 0;
@@ -189,6 +202,13 @@ export default function TrainPanel(props) {
       </p>
 
       <div className="optimize">
+        <Num
+          label="Liczba pullerów"
+          value={params.pullers}
+          min={1}
+          onChange={(v) => set({ pullers: Math.min(6, Math.max(1, Math.round(v))) })}
+          hint="Ilu pullerów zbiera jedno koło: każdy dostaje swój wycinek i swoją trasę (maks. 6)"
+        />
         <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView, useSel, 'circle')}>
           {optimizing ? 'Szukam najlepszego miejsca…' : 'Generuj najlepszy train'}
         </button>
@@ -227,7 +247,7 @@ export default function TrainPanel(props) {
         )}
       </div>
 
-      {evalCircle && <CircleSummary c={evalCircle} params={params} onClose={clearCircle} />}
+      {evalCircle && <CircleSummary c={evalCircle} pulls={pulls} params={params} onClose={clearCircle} />}
 
       {selRows?.length > 0 && (
         <div className="sel-areas">

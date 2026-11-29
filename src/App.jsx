@@ -4,7 +4,7 @@ import Sidebar from './Sidebar.jsx';
 import TrainPanel from './TrainPanel.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
 import { ATK_MAGIC, ATK_RANGED, aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
-import { DEFAULT_TRAIN, buildSamples, clusterAt, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
+import { DEFAULT_TRAIN, buildSamples, clusterAt, planPulls, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
 import { loadSettings, saveSettings } from './storage.js';
 import { nearestLocationName } from './train.js';
 
@@ -207,6 +207,11 @@ export default function App() {
     () => (weights && circle ? clusterAt(index, samples, weights, tp, circle.cx, circle.cy, circle.z) : null),
     [weights, samples, index, tp, circle],
   );
+  // Pull routes inside the circle, one per puller.
+  const pulls = useMemo(
+    () => (weights && circle ? planPulls(samples, weights, tp, circle.cx, circle.cy, circle.z) : null),
+    [weights, samples, tp, circle],
+  );
 
   const addPoint = useCallback(
     ({ x, y }) => {
@@ -230,13 +235,19 @@ export default function App() {
   }, []);
 
   // A gathering circle: shows it, selects the spawn areas mostly inside it.
-  const onCluster = useCallback((c) => {
-    setDrawing(false);
-    setRoute(NO_ROUTE);
-    setCircle({ cx: c.cx, cy: c.cy, z: c.z });
-    setSelArea(new Set(c.areas.filter((a) => a.frac >= 0.5).map((a) => a.id)));
-    setFocus({ terr: [{ bbox: [c.cx - c.r, c.cy - c.r, c.cx + c.r, c.cy + c.r] }], maxZoom: 2.5 });
-  }, []);
+  // Areas are taken with all monsters under the filters, also when the circle was found
+  // among the selected areas only, so the selection shows the whole circle.
+  const onCluster = useCallback(
+    (c) => {
+      setDrawing(false);
+      setRoute(NO_ROUTE);
+      setCircle({ cx: c.cx, cy: c.cy, z: c.z });
+      const full = weights ? clusterAt(index, samples, weights, tp, c.cx, c.cy, c.z) : c;
+      setSelArea(new Set(full.areas.filter((a) => a.frac >= 0.5).map((a) => a.id)));
+      setFocus({ terr: [{ bbox: [c.cx - c.r, c.cy - c.r, c.cx + c.r, c.cy + c.r] }], maxZoom: 2.5 });
+    },
+    [weights, samples, index, tp],
+  );
 
   // Area selection: plain click in the train planner selects, Ctrl/Cmd+click toggles.
   const onAreas = useCallback((terr, multi) => {
@@ -286,9 +297,10 @@ export default function App() {
             aggro: tp.aggro,
             cut: evalRoute ? evalRoute.cut : 0,
             circle: circle && { x: circle.cx, y: circle.cy, r: tp.radius },
+            pulls: circle && pulls ? pulls.map((p) => ({ path: p.path, color: p.color })) : null,
           }
         : null,
-    [train, route, tp.aggro, tp.radius, evalRoute, circle],
+    [train, route, tp.aggro, tp.radius, evalRoute, circle, pulls],
   );
 
   return (
@@ -333,6 +345,7 @@ export default function App() {
               spots={spots}
               clusters={clusters}
               evalCircle={evalCircle}
+              pulls={pulls}
               onCluster={onCluster}
               clearCircle={() => setCircle(null)}
               floors={floors}

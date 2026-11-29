@@ -32,6 +32,7 @@ export const DEFAULT_TRAIN = withSpeed({
   zTol: 700, // height tolerance, separates dungeon floors
   radius: 4100, // gathering radius: the puller takes everything inside this circle
   outrun: 18, // speed the puller needs over a monster to outrun it (158 vs 140)
+  pullers: 1, // pullers gathering one circle together, each from its own part
 });
 
 const BUCKET = 500;
@@ -614,6 +615,147 @@ export function clusterAt(index, S, W, P, x, y, z) {
     areas,
     ...summarize(W, got),
   };
+}
+
+const MOBS_PER_STOP = 1.5; // expected monsters a puller picks up at one stop of his route
+
+export const PULLER_COLORS = ['#3dff8a', '#4fd1ff', '#ffd54a', '#ff8a65', '#c9a8ff', '#ff4fd8'];
+
+const pathLength = (path) => {
+  let d = 0;
+  for (let k = 1; k < path.length; k++) d += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
+  return d;
+};
+
+// Pull routes for a gathering circle: every puller starts at the centre (where the mages
+// stand), runs through his part of the circle close enough to every monster to pull it
+// (aggro range), and comes back. The circle is split into angular sectors holding about
+// the same number of monsters, one per puller.
+export function planPulls(S, W, P, cx, cy, z) {
+  const R = Math.max(100, P.radius);
+  const n = Math.max(1, Math.min(PULLER_COLORS.length, P.pullers | 0));
+  const pts = [];
+  forNear(S, cx, cy, R, (i, d2) => {
+    if (d2 > R * R || Math.abs(S.sz[i] - z) > P.zTol || (W.bad && W.bad[i])) return;
+    const w = W.w[i] + W.w[i + S.n];
+    if (w > 0) pts.push({ x: S.sx[i], y: S.sy[i], w, wp: W.w[i + S.n] });
+  });
+  // Waypoints: weighted k-means, one point per ~1.5 expected monsters, so a puller runs
+  // to where the monsters are rather than sweeping every corner of the circle.
+  const total0 = pts.reduce((t, p) => t + p.w, 0);
+  if (!total0) return [];
+  const k = Math.max(n, Math.min(60, Math.round(total0 / MOBS_PER_STOP)));
+  const cen = [];
+  const d2min = pts.map(() => Infinity);
+  let first = pts.reduce((b, p) => (p.w > b.w ? p : b), pts[0]);
+  cen.push({ x: first.x, y: first.y });
+  while (cen.length < k && cen.length < pts.length) {
+    const c = cen[cen.length - 1];
+    let bi = -1;
+    let bs = -1;
+    pts.forEach((p, j) => {
+      d2min[j] = Math.min(d2min[j], (p.x - c.x) ** 2 + (p.y - c.y) ** 2);
+      const sc = p.w * d2min[j];
+      if (sc > bs) {
+        bs = sc;
+        bi = j;
+      }
+    });
+    if (bs <= 0) break;
+    cen.push({ x: pts[bi].x, y: pts[bi].y });
+  }
+  const own = new Int32Array(pts.length);
+  for (let it = 0; it < 15; it++) {
+    pts.forEach((p, j) => {
+      let bd = Infinity;
+      cen.forEach((c, ci) => {
+        const d = (p.x - c.x) ** 2 + (p.y - c.y) ** 2;
+        if (d < bd) {
+          bd = d;
+          own[j] = ci;
+        }
+      });
+    });
+    const acc = cen.map(() => ({ x: 0, y: 0, w: 0 }));
+    pts.forEach((p, j) => {
+      const a = acc[own[j]];
+      a.x += p.x * p.w;
+      a.y += p.y * p.w;
+      a.w += p.w;
+    });
+    acc.forEach((a, ci) => {
+      if (a.w) cen[ci] = { x: a.x / a.w, y: a.y / a.w };
+    });
+  }
+  const wps = cen.map((c) => ({ x: c.x, y: c.y, w: 0, wp: 0, a: Math.atan2(c.y - cy, c.x - cx) }));
+  pts.forEach((p, j) => {
+    wps[own[j]].w += p.w;
+    wps[own[j]].wp += p.wp;
+  });
+  for (let j = wps.length - 1; j >= 0; j--) if (wps[j].w < 0.05) wps.splice(j, 1);
+  if (!wps.length) return [];
+  // Sectors: start after the widest angular gap, cut where the running total reaches k/n.
+  wps.sort((a, b) => a.a - b.a);
+  let gap = -1;
+  let start = 0;
+  for (let k = 0; k < wps.length; k++) {
+    const next = wps[(k + 1) % wps.length];
+    let g = next.a - wps[k].a;
+    if (g <= 0) g += Math.PI * 2;
+    if (g > gap) {
+      gap = g;
+      start = (k + 1) % wps.length;
+    }
+  }
+  const ring = [...wps.slice(start), ...wps.slice(0, start)];
+  const total = ring.reduce((s, p) => s + p.w, 0);
+  const groups = Array.from({ length: n }, () => []);
+  let acc = 0;
+  for (const p of ring) {
+    const g = Math.min(n - 1, Math.floor(((acc + p.w / 2) / total) * n));
+    groups[g].push(p);
+    acc += p.w;
+  }
+  // Route of each puller: nearest neighbour from the centre, then 2-opt, back to the centre.
+  return groups
+    .filter((g) => g.length)
+    .map((g, k) => {
+      const left = [...g];
+      const tour = [];
+      let x = cx;
+      let y = cy;
+      while (left.length) {
+        let bi = 0;
+        let bd = Infinity;
+        for (let j = 0; j < left.length; j++) {
+          const d = (left[j].x - x) ** 2 + (left[j].y - y) ** 2;
+          if (d < bd) {
+            bd = d;
+            bi = j;
+          }
+        }
+        const p = left.splice(bi, 1)[0];
+        tour.push(p);
+        x = p.x;
+        y = p.y;
+      }
+      let path = [[cx, cy], ...tour.map((p) => [p.x, p.y]), [cx, cy]];
+      for (let improved = true, guard = 0; improved && guard < 50; guard++) {
+        improved = false;
+        for (let a = 1; a < path.length - 2; a++)
+          for (let b = a + 1; b < path.length - 1; b++) {
+            const cand = [...path.slice(0, a), ...path.slice(a, b + 1).reverse(), ...path.slice(b + 1)];
+            if (pathLength(cand) < pathLength(path) - 1) {
+              path = cand;
+              improved = true;
+            }
+          }
+      }
+      const length = pathLength(path);
+      const mobs = g.reduce((s, p) => s + p.w, 0);
+      const tags = g.reduce((s, p) => s + p.wp, 0);
+      return { path, color: PULLER_COLORS[k], length, mobs, tags, time: length / P.speed + tags * P.tagTime };
+    });
 }
 
 export function nearestLocationName(locations, x, y) {

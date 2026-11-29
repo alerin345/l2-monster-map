@@ -98,6 +98,38 @@ const SpawnCanvas = L.Canvas.extend({
       ctx.strokeStyle = '#000';
       ctx.stroke();
     }
+    if (r.pulls) {
+      // pull routes, one colour per puller
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const p of r.pulls) {
+        ctx.beginPath();
+        p.path.forEach(([x, y], k) => (k ? ctx.lineTo(x * a + bx, y * a + by) : ctx.moveTo(x * a + bx, y * a + by)));
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.beginPath();
+        for (const [x, y] of p.path.slice(1, -1)) {
+          ctx.moveTo(x * a + bx + 3.5, y * a + by);
+          ctx.arc(x * a + bx, y * a + by, 3.5, 0, Math.PI * 2);
+        }
+        ctx.fillStyle = p.color;
+        ctx.fill();
+      }
+      if (r.circle) {
+        // keep the gathering point on top of the routes
+        ctx.beginPath();
+        ctx.arc(r.circle.x * a + bx, r.circle.y * a + by, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd54a';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#000';
+        ctx.stroke();
+      }
+    }
     if (!r.path.length) return;
     const P = r.path.map(([x, y]) => [x * a + bx, y * a + by]);
     ctx.lineCap = 'round';
