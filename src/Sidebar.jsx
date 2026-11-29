@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ATK_MAGIC, ATK_RANGED, KIND_LABEL, fmt, levelColor, loadSkills } from './data.js';
+import { ATK_MAGIC, ATK_RANGED, KIND_LABEL, fmt, levelColor, loadSkills, magicElements } from './data.js';
 import SpawnSum from './SpawnSum.jsx';
 
 const PAGE = 200;
@@ -39,7 +39,7 @@ export function Spd({ m, slow }) {
 // How a monster attacks: melee / ranged (with range) / magic.
 function attackLabel(m) {
   const out = [m.atk & ATK_RANGED ? `dystans (${m.rng})` : 'wręcz'];
-  if (m.atk & ATK_MAGIC) out.push('magia');
+  if (m.atk & ATK_MAGIC) out.push(`magia (${magicElements(m).join(', ')})`);
   return out.join(' + ');
 }
 
@@ -54,7 +54,7 @@ function MonsterRow({ m, count, onClick, active }) {
         {m.t && <span className="title"> · {m.t}</span>}
         {m.k === 'q' && <span className="tag tag-q">Quest</span>}
         {m.k === 'c' && <span className="tag tag-c">NPC</span>}
-        {m.atk & ATK_MAGIC ? <span className="tag tag-atk" title="Bije magią">mag</span> : null}
+        {m.atk & ATK_MAGIC ? <span className="tag tag-atk" title={`Bije magią: ${magicElements(m).join(', ')}`}>mag</span> : null}
         {m.atk & ATK_RANGED ? <span className="tag tag-atk" title="Bije z dystansu">dyst</span> : null}
         {m.ag ? <span className="aggro" title="Agresywny">!</span> : null}
       </span>

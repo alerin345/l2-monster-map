@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { SCALE } from './chronicles.js';
-import { aggregate, areaColor, fmt, territoriesNear } from './data.js';
+import { aggregate, areaColor, attackNote, fmt, territoriesNear } from './data.js';
 import { loadGeoIndex, regionBounds, reliefUrl } from './geo.js';
 
 const TAG = { q: ' · Quest', c: ' · NPC', r: ' · Raid Boss' };
@@ -253,7 +253,7 @@ const SpawnCanvas = L.Canvas.extend({
 function tipRows(rows) {
   const html = rows
     .slice(0, 12)
-    .map((r) => `<div><b>${fmt(r.count)}×</b> ${esc(r.m.n)}${r.m.run ? ` <span class="tl">(${r.m.run})</span>` : ''} <span class="tl">Lv ${r.m.lv}${TAG[r.m.k] || ''}</span></div>`)
+    .map((r) => `<div><b>${fmt(r.count)}×</b> ${esc(r.m.n)}${r.m.run ? ` <span class="tl">(${r.m.run})</span>` : ''} <span class="tl">Lv ${r.m.lv}${TAG[r.m.k] || ''}${r.m.atk ? ' · ' + attackNote(r.m) : ''}</span></div>`)
     .join('');
   return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
 }

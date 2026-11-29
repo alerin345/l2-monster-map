@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SCALE } from './chronicles.js';
-import { aggregate, areaColor, fmt } from './data.js';
+import { attackNote, aggregate, areaColor, fmt } from './data.js';
 import { heightSampler, loadGeoIndex, reliefCanvas } from './geo.js';
 
 const U = 100; // game units per scene unit
@@ -353,7 +353,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           `<div class="tl">Z ${fmt(Math.round(a.t.z))}</div>` +
           rows
             .slice(0, 10)
-            .map((x) => `<div><b>${fmt(x.count)}×</b> ${esc(x.m.n)}${x.m.run ? ` <span class="tl">(${x.m.run})</span>` : ''} <span class="tl">Lv ${x.m.lv}${x.m.ag ? '' : ' · pasywny'}</span></div>`)
+            .map((x) => `<div><b>${fmt(x.count)}×</b> ${esc(x.m.n)}${x.m.run ? ` <span class="tl">(${x.m.run})</span>` : ''} <span class="tl">Lv ${x.m.lv}${x.m.ag ? '' : ' · pasywny'}${x.m.atk ? ' · ' + attackNote(x.m) : ''}</span></div>`)
             .join('');
         lastHover = a;
       }

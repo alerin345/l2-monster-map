@@ -2,7 +2,7 @@ const cache = new Map();
 
 export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
-  const p = fetch(`/data/${id}.json?v=5`) // bump when the data format changes
+  const p = fetch(`/data/${id}.json?v=6`) // bump when the data format changes
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
@@ -153,6 +153,26 @@ export function aggregate(territories, pass) {
 // Attack flags of a monster (m.atk).
 export const ATK_MAGIC = 1; // casts damage spells
 export const ATK_RANGED = 2; // attacks from a distance (archers)
+
+// Elements of a monster's damage spells (higher bits of m.atk).
+const ELEMENTS = [
+  [4, 'ogień'],
+  [8, 'woda'],
+  [16, 'wiatr'],
+  [32, 'ziemia'],
+  [64, 'święty'],
+  [128, 'mrok'],
+  [256, 'bez atrybutu'],
+];
+export const magicElements = (m) => ELEMENTS.filter(([b]) => m.atk & b).map(([, n]) => n);
+
+// Short attack description for tooltips: "magia: wiatr, ogień · dystans".
+export function attackNote(m) {
+  const out = [];
+  if (m.atk & ATK_MAGIC) out.push('magia: ' + (magicElements(m).join(', ') || '?'));
+  if (m.atk & ATK_RANGED) out.push('dystans');
+  return out.join(' · ');
+}
 
 export function makeFilter({ q, minLv, maxLv, minSpd = 0, maxSpd = 999, kinds, aggroOnly, noMagic, noRanged }) {
   const needle = q.trim().toLowerCase();
