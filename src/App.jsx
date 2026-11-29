@@ -420,6 +420,9 @@ function Legend({ train }) {
       <div className="legend-row">
         <span className="raid-dot">☠</span> Raid Boss <span className="loc-dot" /> Lokacja
       </div>
+      <div className="legend-row">
+        <span className="absent-box" /> brak w tej kronice
+      </div>
       {train && (
         <div className="legend-row">
           <span className="route-ok" /> w trainie <span className="route-lost" /> odpięte

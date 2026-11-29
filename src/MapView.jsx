@@ -250,6 +250,13 @@ const SpawnCanvas = L.Canvas.extend({
 });
 
 
+// Per chronicle, the map cells of lands it does not have (public/data/absent.json).
+let absentP = null;
+const loadAbsent = () =>
+  (absentP ||= fetch('/data/absent.json?v=1')
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null));
+
 export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85 }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
@@ -277,6 +284,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     });
     map.createPane('bg').style.zIndex = 250;
     map.createPane('geo').style.zIndex = 260;
+    map.createPane('absent').style.zIndex = 300; // lands that the chronicle does not have yet
     map.createPane('spawns').style.zIndex = 350;
     const spawns = new SpawnCanvas({ pane: 'spawns', padding: 0.3 }).addTo(map);
     const hl = L.layerGroup().addTo(map);
@@ -385,6 +393,51 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     map.setMaxBounds(L.latLngBounds(bounds).pad(0.25));
     map.fitBounds(bounds);
   }, [cfg]);
+
+  // Dims the lands that do not exist in the chosen chronicle yet (added by later ones).
+  useEffect(() => {
+    const map = mapRef.current;
+    let alive = true;
+    loadAbsent().then((data) => {
+      if (!alive || !data) return;
+      L_.current.absent?.remove();
+      L_.current.absent = null;
+      const cells = data.chronicles[chronicle.id];
+      if (!cells?.length) return;
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (const [x, y] of cells) {
+        x0 = Math.min(x0, x);
+        y0 = Math.min(y0, y);
+        x1 = Math.max(x1, x);
+        y1 = Math.max(y1, y);
+      }
+      // one pixel per cell plus a clear border; the browser smooths the edges when scaling up
+      x0--;
+      y0--;
+      x1++;
+      y1++;
+      const w = x1 - x0 + 1;
+      const h = y1 - y0 + 1;
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = 'rgba(18, 16, 14, 0.68)';
+      for (const [x, y] of cells) ctx.fillRect(x - x0, y - y0, 1, 1);
+      const c = data.cell;
+      const ll = (gx, gy) => [-(cfg.zy + gy * SCALE), cfg.zx + gx * SCALE];
+      L_.current.absent = L.imageOverlay(cv.toDataURL(), [ll(x0 * c, (y1 + 1) * c), ll((x1 + 1) * c, y0 * c)], {
+        pane: 'absent',
+        interactive: false,
+      }).addTo(map);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [cfg, chronicle.id]);
 
   // Terrain relief from geodata: low-res images when zoomed out, high-res for the
   // regions in view when zoomed in.

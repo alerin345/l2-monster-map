@@ -866,3 +866,13 @@ input:focus {
   background: #5a1e1e;
   color: #ff6b6b;
 }
+
+.absent-box {
+  display: inline-block;
+  width: 12px;
+  height: 10px;
+  margin-right: 2px;
+  vertical-align: -1px;
+  background: rgba(18, 16, 14, 0.75);
+  border: 1px solid var(--line);
+}
