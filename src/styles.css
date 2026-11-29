@@ -35,9 +35,6 @@ select {
   grid-template-columns: 380px 1fr;
   height: 100%;
 }
-.app.panel-closed {
-  grid-template-columns: 0 1fr;
-}
 .app.panel-closed .sidebar {
   display: none;
 }
@@ -333,6 +330,7 @@ input:focus {
   font-size: 13px;
 }
 .panel-toggle {
+  display: none;
   position: absolute;
   top: 12px;
   right: 12px;
@@ -423,7 +421,8 @@ input:focus {
     border-right: 0;
     border-top: 1px solid var(--line);
   }
-  .close-mobile {
+  .close-mobile,
+  .panel-toggle {
     display: block;
   }
   .map-wrap {

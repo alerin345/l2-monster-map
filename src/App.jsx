@@ -459,9 +459,12 @@ export default function App() {
             />
           </Suspense>
         )}
-        <button className="panel-toggle" onClick={() => setPanelOpen((o) => !o)}>
-          {panelOpen ? 'Ukryj panel' : 'Pokaż panel'}
-        </button>
+        {/* phones only: brings back the panel closed with its ✕ */}
+        {!panelOpen && (
+          <button className="panel-toggle" onClick={() => setPanelOpen(true)}>
+            Pokaż panel
+          </button>
+        )}
         <Legend train={train} />
       </main>
     </div>
