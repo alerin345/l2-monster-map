@@ -6,6 +6,7 @@ import { CHRONICLES, byId } from './chronicles.js';
 import { ATK_MAGIC, ATK_RANGED, aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
 import { DEFAULT_TRAIN, buildSamples, clusterAt, planPulls, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
 import { loadSettings, saveSettings } from './storage.js';
+import { loadWalls } from './walk.js';
 import { nearestLocationName } from './train.js';
 
 // three.js is loaded only when the 3D view is opened
@@ -197,20 +198,27 @@ export default function App() {
     [weights, samples, index, tp.detach, tp.speed, tp.aggro, tp.leash, tp.zTol],
   );
 
+  // Walls and cliffs from geodata, loaded with the train planner.
+  const [wallGrid, setWallGrid] = useState(null);
+  useEffect(() => {
+    if (train) loadWalls().then(setWallGrid);
+  }, [train]);
+  const G = tp.walls ? wallGrid : null;
+
   // Gathering circles: several neighbouring spawn areas within the gathering radius.
   const clusters = useMemo(
-    () => (weights ? findClusters(index, samples, weights, tp, { count: 15 }) : null),
+    () => (weights ? findClusters(index, samples, weights, tp, { count: 15, G }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weights, samples, index, tp.radius, tp.zTol],
+    [weights, samples, index, tp.radius, tp.zTol, G],
   );
   const evalCircle = useMemo(
-    () => (weights && circle ? clusterAt(index, samples, weights, tp, circle.cx, circle.cy, circle.z) : null),
-    [weights, samples, index, tp, circle],
+    () => (weights && circle ? clusterAt(index, samples, weights, tp, circle.cx, circle.cy, circle.z, G) : null),
+    [weights, samples, index, tp, circle, G],
   );
   // Pull routes inside the circle, one per puller.
   const pulls = useMemo(
-    () => (weights && circle ? planPulls(samples, weights, tp, circle.cx, circle.cy, circle.z) : null),
-    [weights, samples, tp, circle],
+    () => (weights && circle ? planPulls(samples, weights, tp, circle.cx, circle.cy, circle.z, G) : null),
+    [weights, samples, tp, circle, G],
   );
 
   const addPoint = useCallback(
@@ -242,11 +250,11 @@ export default function App() {
       setDrawing(false);
       setRoute(NO_ROUTE);
       setCircle({ cx: c.cx, cy: c.cy, z: c.z });
-      const full = weights ? clusterAt(index, samples, weights, tp, c.cx, c.cy, c.z) : c;
+      const full = weights ? clusterAt(index, samples, weights, tp, c.cx, c.cy, c.z, G) : c;
       setSelArea(new Set(full.areas.filter((a) => a.frac >= 0.5).map((a) => a.id)));
       setFocus({ terr: [{ bbox: [c.cx - c.r, c.cy - c.r, c.cx + c.r, c.cy + c.r] }], maxZoom: 2.5 });
     },
-    [weights, samples, index, tp],
+    [weights, samples, index, tp, G],
   );
 
   // Area selection: plain click in the train planner selects, Ctrl/Cmd+click toggles.
@@ -279,13 +287,13 @@ export default function App() {
         const W = onlySel ? trainWeights(index, samples, pass, tp, selArea, avoid) : weights;
         const bbox = onlyView ? viewRef.current : null;
         const best =
-          model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox })[0] || null : optimizeTrain(index, samples, W, tp, bbox);
+          model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox, G })[0] || null : optimizeTrain(index, samples, W, tp, bbox);
         setOptimizing(false);
         setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n, onlySel, model } : { none: true });
         if (best) (model === 'circle' ? onCluster : onSpot)(best);
       }, 30);
     },
-    [weights, samples, index, tp, onSpot, onCluster, pass, selArea, avoid],
+    [weights, samples, index, tp, onSpot, onCluster, pass, selArea, avoid, G],
   );
   useEffect(() => setOptResult(null), [chronicleId]);
 

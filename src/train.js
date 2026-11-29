@@ -10,6 +10,11 @@
 // All counts are expected values: monsters are spread evenly over their spawn area.
 
 import { pointInPoly } from './data.js';
+import { flood } from './walk.js';
+
+// With walls (geodata), monsters count for a circle only when they can be walked to from
+// its centre within this many times the radius.
+const DETOUR = 1.5;
 
 // Speed buffs (flat bonus to run speed).
 export const WIND_WALK = { 0: 0, 1: 20, 2: 33 };
@@ -33,6 +38,7 @@ export const DEFAULT_TRAIN = withSpeed({
   radius: 4100, // gathering radius: the puller takes everything inside this circle
   outrun: 18, // speed the puller needs over a monster to outrun it (158 vs 140)
   pullers: 1, // pullers gathering one circle together, each from its own part
+  walls: true, // walls and cliffs from geodata block the way
 });
 
 const BUCKET = 500;
@@ -503,7 +509,7 @@ export function optimizeTrain(index, S, W, P, bbox = null) {
 // kill the pack there. Monsters are spread evenly over their area, so an area only partly
 // inside the circle counts in proportion.
 // Returns the circles holding the most monsters, best first, that do not overlap much.
-export function findClusters(index, S, W, P, { count = 10, bbox = null } = {}) {
+export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null } = {}) {
   const R = Math.max(100, P.radius);
   const R2 = R * R;
   const inBox = (x, y) => !bbox || (x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3]);
@@ -567,18 +573,66 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null } = {}) {
     return { x, y, z: c.z, s };
   });
   cand.sort((a, b) => b.s - a.s);
+  if (G) {
+    // walls: count only what can be walked to, then move the best circles a little more
+    const sumWalk = (x, y, z) => {
+      const F = flood(G, x, y, R * DETOUR);
+      let s = 0;
+      let bad = false;
+      forNear(S, x, y, R, (i, d2) => {
+        if (bad || d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol || F.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
+        if (W.bad && W.bad[i]) bad = true;
+        else s += W.w[i] + W.w[i + S.n];
+      });
+      return bad ? -1 : s;
+    };
+    // different places only: many start points climb to the same circle
+    const uniq = [];
+    for (const c of cand) {
+      if (uniq.length >= 40) break;
+      if (uniq.some((u) => Math.hypot(u.x - c.x, u.y - c.y) < R / 2 && Math.abs(u.z - c.z) < P.zTol)) continue;
+      uniq.push(c);
+    }
+    cand = uniq.map((c) => ({ ...c, s: sumWalk(c.x, c.y, c.z) }));
+    cand.sort((a, b) => b.s - a.s);
+    cand = cand.map((c, ci) => {
+      if (ci >= 8 || c.s <= 0) return c;
+      let { x, y, s } = c;
+      const step = R / 8;
+      for (let moved = true, guard = 0; moved && guard < 3; guard++) {
+        moved = false;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const nx = x + Math.cos(a) * step;
+          const ny = y + Math.sin(a) * step;
+          if (!inBox(nx, ny)) continue;
+          const ns = sumWalk(nx, ny, c.z);
+          if (ns > s + 1e-9) {
+            x = nx;
+            y = ny;
+            s = ns;
+            moved = true;
+          }
+        }
+      }
+      return { x, y, z: c.z, s };
+    });
+    cand.sort((a, b) => b.s - a.s);
+  }
   const picked = [];
   for (const c of cand) {
     if (picked.length >= count || c.s < 0.5) break;
     if (picked.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < R && Math.abs(p.z - c.z) < P.zTol)) continue;
     picked.push(c);
   }
-  return picked.map((c) => clusterAt(index, S, W, P, c.x, c.y, c.z));
+  return picked.map((c) => clusterAt(index, S, W, P, c.x, c.y, c.z, G));
 }
 
-// What a gathering circle at (x, y) on floor z holds.
-export function clusterAt(index, S, W, P, x, y, z) {
+// What a gathering circle at (x, y) on floor z holds. With walls (G) only what can be
+// walked to from the centre counts.
+export function clusterAt(index, S, W, P, x, y, z, G = null) {
   const R = Math.max(100, P.radius);
+  const F = G ? flood(G, x, y, R * DETOUR) : null;
   const got = new Map(); // territory -> [aggressive, passive]
   const inside = new Map(); // territory -> sample points inside the circle
   let retained = 0;
@@ -586,6 +640,7 @@ export function clusterAt(index, S, W, P, x, y, z) {
   let danger = false;
   forNear(S, x, y, R, (i, d2) => {
     if (d2 > R * R || Math.abs(S.sz[i] - z) > P.zTol) return;
+    if (F && F.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
     if (W.bad && W.bad[i]) danger = true;
     const wa = W.w[i];
     const wp = W.w[i + S.n];
@@ -621,22 +676,19 @@ const MOBS_PER_STOP = 1.5; // expected monsters a puller picks up at one stop of
 
 export const PULLER_COLORS = ['#3dff8a', '#4fd1ff', '#ffd54a', '#ff8a65', '#c9a8ff', '#ff4fd8'];
 
-const pathLength = (path) => {
-  let d = 0;
-  for (let k = 1; k < path.length; k++) d += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
-  return d;
-};
-
 // Pull routes for a gathering circle: every puller starts at the centre (where the mages
-// stand), runs through his part of the circle close enough to every monster to pull it
-// (aggro range), and comes back. The circle is split into angular sectors holding about
-// the same number of monsters, one per puller.
-export function planPulls(S, W, P, cx, cy, z) {
+// stand), runs to the spots where the monsters of his part of the circle are, and comes
+// back. The circle is split into angular sectors holding about the same number of
+// monsters, one per puller. With walls (G) the routes go around walls and cliffs and
+// monsters that cannot be walked to are left out.
+export function planPulls(S, W, P, cx, cy, z, G = null) {
   const R = Math.max(100, P.radius);
   const n = Math.max(1, Math.min(PULLER_COLORS.length, P.pullers | 0));
+  const F0 = G ? flood(G, cx, cy, R * DETOUR) : null;
   const pts = [];
   forNear(S, cx, cy, R, (i, d2) => {
     if (d2 > R * R || Math.abs(S.sz[i] - z) > P.zTol || (W.bad && W.bad[i])) return;
+    if (F0 && F0.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
     const w = W.w[i] + W.w[i + S.n];
     if (w > 0) pts.push({ x: S.sx[i], y: S.sy[i], w, wp: W.w[i + S.n] });
   });
@@ -687,7 +739,17 @@ export function planPulls(S, W, P, cx, cy, z) {
       if (a.w) cen[ci] = { x: a.x / a.w, y: a.y / a.w };
     });
   }
-  const wps = cen.map((c) => ({ x: c.x, y: c.y, w: 0, wp: 0, a: Math.atan2(c.y - cy, c.x - cx) }));
+  // each stop goes to the member point nearest its centre, so it is where monsters are
+  const near = cen.map(() => ({ d: Infinity, p: null }));
+  pts.forEach((p, j) => {
+    const c = cen[own[j]];
+    const d = (p.x - c.x) ** 2 + (p.y - c.y) ** 2;
+    if (d < near[own[j]].d) near[own[j]] = { d, p };
+  });
+  const wps = cen.map((c, ci) => {
+    const p = near[ci].p || c;
+    return { x: p.x, y: p.y, w: 0, wp: 0, a: Math.atan2(p.y - cy, p.x - cx) };
+  });
   pts.forEach((p, j) => {
     wps[own[j]].w += p.w;
     wps[own[j]].wp += p.wp;
@@ -717,44 +779,68 @@ export function planPulls(S, W, P, cx, cy, z) {
     acc += p.w;
   }
   // Route of each puller: nearest neighbour from the centre, then 2-opt, back to the centre.
+  // Distances are walking distances when walls are known.
   return groups
     .filter((g) => g.length)
     .map((g, k) => {
-      const left = [...g];
-      const tour = [];
-      let x = cx;
-      let y = cy;
-      while (left.length) {
-        let bi = 0;
+      const nodes = [{ x: cx, y: cy }, ...g];
+      const m = nodes.length;
+      let reach = 0;
+      for (const p of g) reach = Math.max(reach, Math.hypot(p.x - cx, p.y - cy));
+      const floods = G ? nodes.map((p) => flood(G, p.x, p.y, 2 * reach * DETOUR + 512)) : null;
+      const D = Array.from({ length: m }, () => new Float64Array(m));
+      for (let i = 0; i < m; i++)
+        for (let j = i + 1; j < m; j++) {
+          const e = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+          let d = e;
+          if (floods) {
+            d = Math.min(floods[i].dist(nodes[j].x, nodes[j].y), floods[j].dist(nodes[i].x, nodes[i].y));
+            if (d === Infinity) d = e * 3; // no walkable way within reach: heavy penalty
+          }
+          D[i][j] = D[j][i] = d;
+        }
+      // visiting order: 0 (centre), ..., 0
+      const left = new Set(Array.from({ length: m - 1 }, (_, i) => i + 1));
+      const order = [0];
+      while (left.size) {
+        const last = order[order.length - 1];
+        let bi = -1;
         let bd = Infinity;
-        for (let j = 0; j < left.length; j++) {
-          const d = (left[j].x - x) ** 2 + (left[j].y - y) ** 2;
-          if (d < bd) {
-            bd = d;
+        for (const j of left)
+          if (D[last][j] < bd) {
+            bd = D[last][j];
             bi = j;
           }
-        }
-        const p = left.splice(bi, 1)[0];
-        tour.push(p);
-        x = p.x;
-        y = p.y;
+        order.push(bi);
+        left.delete(bi);
       }
-      let path = [[cx, cy], ...tour.map((p) => [p.x, p.y]), [cx, cy]];
+      order.push(0);
       for (let improved = true, guard = 0; improved && guard < 50; guard++) {
         improved = false;
-        for (let a = 1; a < path.length - 2; a++)
-          for (let b = a + 1; b < path.length - 1; b++) {
-            const cand = [...path.slice(0, a), ...path.slice(a, b + 1).reverse(), ...path.slice(b + 1)];
-            if (pathLength(cand) < pathLength(path) - 1) {
-              path = cand;
+        for (let a = 1; a < order.length - 2; a++)
+          for (let b = a + 1; b < order.length - 1; b++) {
+            const delta = D[order[a - 1]][order[b]] + D[order[a]][order[b + 1]] - D[order[a - 1]][order[a]] - D[order[b]][order[b + 1]];
+            if (delta < -1) {
+              const seg = order.slice(a, b + 1).reverse();
+              order.splice(a, seg.length, ...seg);
               improved = true;
             }
           }
       }
-      const length = pathLength(path);
-      const mobs = g.reduce((s, p) => s + p.w, 0);
-      const tags = g.reduce((s, p) => s + p.wp, 0);
-      return { path, color: PULLER_COLORS[k], length, mobs, tags, time: length / P.speed + tags * P.tagTime };
+      let length = 0;
+      const path = [[cx, cy]];
+      for (let q = 1; q < order.length; q++) {
+        const u = order[q - 1];
+        const v = order[q];
+        length += D[u][v];
+        const walkable = floods && floods[u].dist(nodes[v].x, nodes[v].y) < Infinity;
+        const leg = walkable ? floods[u].path(nodes[v].x, nodes[v].y) : [[nodes[u].x, nodes[u].y], [nodes[v].x, nodes[v].y]];
+        for (let t = 1; t < leg.length; t++) path.push(leg[t]);
+      }
+      const stops = order.slice(1, -1).map((i) => [nodes[i].x, nodes[i].y]);
+      const mobs = g.reduce((t, p) => t + p.w, 0);
+      const tags = g.reduce((t, p) => t + p.wp, 0);
+      return { path, stops, color: PULLER_COLORS[k], length, mobs, tags, time: length / P.speed + tags * P.tagTime };
     });
 }
 

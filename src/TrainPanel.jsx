@@ -209,6 +209,10 @@ export default function TrainPanel(props) {
           onChange={(v) => set({ pullers: Math.min(6, Math.max(1, Math.round(v))) })}
           hint="Ilu pullerów zbiera jedno koło: każdy dostaje swój wycinek i swoją trasę (maks. 6)"
         />
+        <label className="chk" title="Trasy pullerów omijają ściany i klify z geodaty, a do koła liczą się tylko moby, do których da się dojść (droga najwyżej 1,5× promienia)">
+          <input type="checkbox" checked={params.walls} onChange={(e) => set({ walls: e.target.checked })} />
+          Uwzględniaj ściany i klify
+        </label>
         <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView, useSel, 'circle')}>
           {optimizing ? 'Szukam najlepszego miejsca…' : 'Generuj najlepszy train'}
         </button>
