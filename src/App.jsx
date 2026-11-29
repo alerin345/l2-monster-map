@@ -22,7 +22,7 @@ function readHash() {
 }
 
 // By default only regular monsters are shown.
-const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, minSpd: 0, maxSpd: 999, kinds: { n: true, r: false, m: false, q: false, c: false }, aggroOnly: false, noMagic: true, noRanged: true };
+const DEFAULT_FILTERS = { q: '', minLv: 1, maxLv: 99, minSpd: 0, maxSpd: 999, kinds: { n: true, r: false, m: false, q: false, c: false }, aggroOnly: false, noMagic: true, noRanged: true, outrunOnly: true };
 const initialFilters = () => ({
   ...DEFAULT_FILTERS,
   minLv: saved.minLv || DEFAULT_FILTERS.minLv,
@@ -31,6 +31,7 @@ const initialFilters = () => ({
   maxSpd: saved.maxSpd ?? DEFAULT_FILTERS.maxSpd,
   noMagic: saved.noMagic ?? DEFAULT_FILTERS.noMagic,
   noRanged: saved.noRanged ?? DEFAULT_FILTERS.noRanged,
+  outrunOnly: saved.outrunOnly ?? DEFAULT_FILTERS.outrunOnly,
 });
 const initialTrain = () => withSpeed({ ...DEFAULT_TRAIN, ...(saved.train || {}) });
 const NO_ROUTE = { path: [], z: null };
@@ -67,8 +68,9 @@ export default function App() {
         maxSpd: filters.maxSpd,
         noMagic: filters.noMagic,
         noRanged: filters.noRanged,
+        outrunOnly: filters.outrunOnly,
       }),
-    [filters.minLv, filters.maxLv, filters.minSpd, filters.maxSpd, filters.noMagic, filters.noRanged],
+    [filters.minLv, filters.maxLv, filters.minSpd, filters.maxSpd, filters.noMagic, filters.noRanged, filters.outrunOnly],
   );
   useEffect(() => {
     const { speed, ...rest } = trainParams; // speed is derived
@@ -125,7 +127,10 @@ export default function App() {
 
   // Typing in the search box stays responsive; the map and list catch up a moment later.
   const deferredFilters = useDeferredValue(filters);
-  const pass = useMemo(() => makeFilter(deferredFilters), [deferredFilters]);
+  // Fastest monster the puller can still outrun (puller speed minus the needed margin).
+  const outrunMax = trainParams.speed - trainParams.outrun;
+  const maxRun = filters.outrunOnly ? outrunMax : null;
+  const pass = useMemo(() => makeFilter({ ...deferredFilters, maxRun }), [deferredFilters, maxRun]);
 
   const selectMonster = useCallback(
     (id, fly = true) => {
@@ -170,7 +175,10 @@ export default function App() {
   const samples = useMemo(() => (index && train ? buildSamples(index) : null), [index, train]);
   // Monsters that must not be in the train (magic / ranged attackers, by the filters).
   const avoidMask = (filters.noMagic ? ATK_MAGIC : 0) | (filters.noRanged ? ATK_RANGED : 0);
-  const avoid = useMemo(() => (avoidMask ? (m) => (m.atk & avoidMask) !== 0 : null), [avoidMask]);
+  const avoid = useMemo(
+    () => (avoidMask || maxRun !== null ? (m) => (m.atk & avoidMask) !== 0 || (maxRun !== null && m.run > maxRun) : null),
+    [avoidMask, maxRun],
+  );
   const weights = useMemo(
     () => (samples ? trainWeights(index, samples, pass, tp, null, avoid) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -292,6 +300,7 @@ export default function App() {
         index={index}
         error={error}
         filters={filters}
+        outrunMax={outrunMax}
         setFilters={setFilters}
         resetFilters={() => setFilters(DEFAULT_FILTERS)}
         pass={pass}

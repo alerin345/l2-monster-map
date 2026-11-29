@@ -31,6 +31,7 @@ export const DEFAULT_TRAIN = withSpeed({
   leash: 0, // max distance from the spawn area to the gathering spot, 0 = no limit
   zTol: 700, // height tolerance, separates dungeon floors
   radius: 4100, // gathering radius: the puller takes everything inside this circle
+  outrun: 18, // speed the puller needs over a monster to outrun it (158 vs 140)
 });
 
 const BUCKET = 500;

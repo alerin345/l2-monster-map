@@ -191,6 +191,7 @@ export default function Sidebar(props) {
     index,
     error,
     filters,
+    outrunMax,
     setFilters,
     resetFilters,
     pass,
@@ -304,6 +305,10 @@ export default function Sidebar(props) {
             <label title="Ukrywa łuczników i inne potwory atakujące z dystansu">
               <input type="checkbox" checked={!!filters.noRanged} onChange={(e) => set({ noRanged: e.target.checked })} />
               Bez bijących z dystansu
+            </label>
+            <label title={`Tylko potwory, od których puller ucieknie: speed biegu najwyżej ${outrunMax} (prędkość pullera minus wymagana przewaga, ustawienia w Planerze trainu)`}>
+              <input type="checkbox" checked={!!filters.outrunOnly} onChange={(e) => set({ outrunOnly: e.target.checked })} />
+              Puller je odbiegnie (speed ≤ {outrunMax})
             </label>
           </div>
         </div>

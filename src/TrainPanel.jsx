@@ -269,6 +269,13 @@ export default function TrainPanel(props) {
         />
         <Num label="Odpięcie po (s)" value={params.detach} min={1} onChange={(v) => set({ detach: v })} hint="Czas bez uderzenia, po którym mob gubi aggro" />
         <Num label="Bazowa prędkość pullera" value={params.baseSpeed} min={1} step={1} onChange={(v) => set({ baseSpeed: v })} hint="Prędkość bez buffów (jednostki gry na sekundę)" />
+        <Num
+          label="Przewaga speeda do odbiegnięcia"
+          value={params.outrun}
+          min={0}
+          onChange={(v) => set({ outrun: v })}
+          hint="O ile puller musi być szybszy od moba, żeby go odbiec (np. 158 vs 140 = 18). Używane przez filtr „Puller je odbiegnie”"
+        />
         <Num label="Zasięg aggro mobów" value={params.aggro} min={50} step={50} onChange={(v) => set({ aggro: v })} hint="Z jakiej odległości agresywny mob rusza za pullerem" />
         <div className="buffs">
           <label>

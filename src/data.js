@@ -180,7 +180,8 @@ export function attackNote(m) {
   return out.join(' · ');
 }
 
-export function makeFilter({ q, minLv, maxLv, minSpd = 0, maxSpd = 999, kinds, aggroOnly, noMagic, noRanged }) {
+// maxRun: only monsters the puller can outrun (run speed at most this), null = any.
+export function makeFilter({ q, minLv, maxLv, minSpd = 0, maxSpd = 999, kinds, aggroOnly, noMagic, noRanged, maxRun = null }) {
   const needle = q.trim().toLowerCase();
   return (m) =>
     m.lv >= minLv &&
@@ -191,6 +192,7 @@ export function makeFilter({ q, minLv, maxLv, minSpd = 0, maxSpd = 999, kinds, a
     (!aggroOnly || m.ag) &&
     (!noMagic || !(m.atk & ATK_MAGIC)) &&
     (!noRanged || !(m.atk & ATK_RANGED)) &&
+    (maxRun === null || m.run <= maxRun) &&
     (!needle || m.lname.includes(needle) || m.ltitle.includes(needle));
 }
 
