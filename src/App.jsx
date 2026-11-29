@@ -307,6 +307,19 @@ export default function App() {
   );
   useEffect(() => setOptResult(null), [chronicleId]);
 
+  // The same plan for the 3D view.
+  const plan3d = useMemo(
+    () =>
+      train && circle
+        ? {
+            circle: { x: circle.cx, y: circle.cy, z: circle.z, r: tp.radius },
+            kite,
+            pulls: (pulls || []).filter((p, i) => !hiddenPulls.has(i)),
+          }
+        : null,
+    [train, circle, tp.radius, kite, pulls, hiddenPulls],
+  );
+
   const routeOverlay = useMemo(
     () =>
       train && (route.path.length || circle)
@@ -440,6 +453,7 @@ export default function App() {
               route={train && route.path.length > 1 ? route.path : null}
               routeZ={route.z}
               selection={selList}
+              plan={plan3d}
               title={nearestLocationName(index.locations, (view3d[0] + view3d[2]) / 2, (view3d[1] + view3d[3]) / 2)}
               onClose={() => setView3d(null)}
             />

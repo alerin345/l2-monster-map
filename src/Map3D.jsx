@@ -66,7 +66,7 @@ function label(text) {
   return s;
 }
 
-export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection, title, onClose }) {
+export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection, plan, title, onClose }) {
   const hostRef = useRef(null);
   const tipRef = useRef(null);
   const apiRef = useRef({});
@@ -172,6 +172,11 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           s.userData.h = v === null ? 0 : sy(v);
           s.position.y = s.userData.h * lift.scale.y + 1;
         }
+        // the train plan lies on the terrain
+        drawPlan((x, y) => {
+          const v = sample(x, y);
+          return v === null ? null : sy(v);
+        });
         setTerrainNote('Teren z geodaty L2J (najwyższa warstwa; lochy pod ziemią widać po zmniejszeniu przezroczystości).');
       })();
     } else {
@@ -264,6 +269,98 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
       lift.add(end);
     }
 
+    // train plan: gathering circle, kiting loop and pull routes, following the ground
+    let planGroup = null;
+    const planLabels = [];
+    const drawPlan = (ground) => {
+      if (!plan) return;
+      if (planGroup) {
+        lift.remove(planGroup);
+        planGroup.traverse((o) => {
+          o.geometry?.dispose();
+          o.material?.dispose();
+        });
+      }
+      planGroup = new THREE.Group();
+      lift.add(planGroup);
+      const base = sy(plan.circle.z);
+      const at = (x, y) => {
+        const g = ground ? ground(x, y) : null;
+        return new THREE.Vector3(sx(x), (g === null ? base : g) + 0.4, sz(y));
+      };
+      // a polyline cut into short pieces so it follows the terrain
+      const draped = (pts) => {
+        const out = [];
+        for (let k = 0; k < pts.length; k++) {
+          if (k) {
+            const [ax, ay] = pts[k - 1];
+            const [bx, by] = pts[k];
+            const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 64));
+            for (let q = 1; q < n; q++) out.push(at(ax + ((bx - ax) * q) / n, ay + ((by - ay) * q) / n));
+          }
+          out.push(at(pts[k][0], pts[k][1]));
+        }
+        return out;
+      };
+      const ring = (x, y, r) => draped(Array.from({ length: 181 }, (_, k) => [x + Math.cos((k / 180) * Math.PI * 2) * r, y + Math.sin((k / 180) * Math.PI * 2) * r]));
+      const dashed = (pts, color, dash) => {
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color, dashSize: dash, gapSize: dash * 0.6 }));
+        line.computeLineDistances();
+        planGroup.add(line);
+      };
+      dashed(ring(plan.circle.x, plan.circle.y, plan.circle.r), 0x3dff8a, 3);
+      if (plan.kite) dashed(ring(plan.kite.x, plan.kite.y, plan.kite.r), 0xffa726, 1.2);
+      const centre = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffd54a }));
+      centre.position.copy(at(plan.circle.x, plan.circle.y));
+      planGroup.add(centre);
+      for (const p of plan.pulls || []) {
+        const pts = draped(p.path);
+        planGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: p.color })));
+        // stops
+        for (const [x, y] of p.stops || []) {
+          const dot = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), new THREE.MeshBasicMaterial({ color: p.color }));
+          dot.position.copy(at(x, y));
+          planGroup.add(dot);
+        }
+        // arrows every ~1200 game units, pointing the way
+        let run = 0;
+        let next = 600;
+        for (let k = 1; k < pts.length; k++) {
+          const a = pts[k - 1];
+          const b = pts[k];
+          const len = Math.hypot(b.x - a.x, b.z - a.z) * U;
+          while (len && next <= run + len) {
+            const t = (next - run) / len;
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.6, 10), new THREE.MeshBasicMaterial({ color: p.color }));
+            cone.position.lerpVectors(a, b, t);
+            cone.position.y += 0.3;
+            const dir = new THREE.Vector3().subVectors(b, a).setY(0).normalize();
+            cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+            planGroup.add(cone);
+            next += 1200;
+          }
+          run += len;
+        }
+      }
+      // START tag where the routes begin and end
+      for (const s of planLabels) scene.remove(s);
+      planLabels.length = 0;
+      const first = plan.pulls?.[0]?.path[0];
+      if (first) {
+        const p0 = at(first[0], first[1]);
+        const s = label('START');
+        const lh = span * 0.018;
+        s.scale.set(lh * s.userData.aspect, lh, 1);
+        s.userData.gx = first[0];
+        s.userData.gy = first[1];
+        s.userData.h = p0.y + 1.5;
+        s.position.set(p0.x, s.userData.h * lift.scale.y + 1, p0.z);
+        scene.add(s);
+        planLabels.push(s);
+        labels.push(s);
+      }
+    };
+
     // raid bosses
     for (const m of index.monsters) {
       if (m.k !== 'r' || !pass(m)) continue;
@@ -291,6 +388,8 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
         labels.push(s);
       }
     }
+
+    drawPlan(null);
 
     // camera
     const camera = new THREE.PerspectiveCamera(45, host.clientWidth / host.clientHeight, 0.1, span * 20 + 1000);
@@ -398,7 +497,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     };
     // the scene is rebuilt only when the region or data change; sliders update it in place
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, index, pass, bbox, route, routeZ, selection, groundMode]);
+  }, [cfg, index, pass, bbox, route, routeZ, selection, plan, groundMode]);
 
   useEffect(() => {
     if (apiRef.current.lift) apiRef.current.lift.scale.y = exag;
