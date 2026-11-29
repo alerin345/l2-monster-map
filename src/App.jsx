@@ -16,12 +16,13 @@ const Map3D = lazy(() => import('./Map3D.jsx'));
 
 const saved = loadSettings();
 
-// Chronicle: link > last used > Interlude.
+// Chronicle: link > last used > C1. Mode: link > monster list for a monster link > planner.
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
-  const c = byId[p.get('c')] ? p.get('c') : byId[saved.chronicle] ? saved.chronicle : 'interlude';
+  const c = byId[p.get('c')] ? p.get('c') : byId[saved.chronicle] ? saved.chronicle : 'c1';
   const m = +p.get('m') || null;
-  return { c, m, train: p.get('mode') === 'train' };
+  const mode = p.get('mode');
+  return { c, m, train: mode ? mode === 'train' : !m };
 }
 
 // By default only regular monsters are shown.
@@ -131,7 +132,7 @@ export default function App() {
   useEffect(() => {
     const p = new URLSearchParams({ c: chronicleId });
     if (selected) p.set('m', selected);
-    if (train) p.set('mode', 'train');
+    p.set('mode', train ? 'train' : 'mobs');
     history.replaceState(null, '', '#' + p.toString());
   }, [chronicleId, selected, train]);
 
