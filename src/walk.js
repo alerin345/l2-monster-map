@@ -73,8 +73,50 @@ const DW = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
 
 // Shortest walking distances from (x, y) up to maxDist game units (Dijkstra on the grid).
 // dist(x, y) -> game units or Infinity; path(x, y) -> [[x, y], ...] from the start.
+// The distances depend only on the start block and maxDist, so the last floods are kept and
+// reused (the planners flood the same places many times).
+const FLOOD_CACHE = 160;
+const floodCache = new WeakMap();
 export function flood(G, x, y, maxDist) {
   const [cx, cy] = G.toCell(x, y);
+  let cache = floodCache.get(G);
+  if (!cache) floodCache.set(G, (cache = new Map()));
+  const key = `${cx},${cy},${maxDist}`;
+  let D = cache.get(key);
+  if (D) {
+    cache.delete(key); // most recently used goes last
+    cache.set(key, D);
+  } else {
+    D = dijkstra(G, cx, cy, maxDist);
+    cache.set(key, D);
+    if (cache.size > FLOOD_CACHE) cache.delete(cache.keys().next().value);
+  }
+  const { dist, prev, gx0, gy0, n } = D;
+  const idx = (px, py) => {
+    const [gx, gy] = G.toCell(px, py);
+    const lx = gx - gx0;
+    const ly = gy - gy0;
+    return lx < 0 || ly < 0 || lx >= n || ly >= n ? -1 : ly * n + lx;
+  };
+  return {
+    dist(px, py) {
+      const i = idx(px, py);
+      return i < 0 ? Infinity : dist[i] * CELL;
+    },
+    path(px, py) {
+      let i = idx(px, py);
+      if (i < 0 || dist[i] === Infinity) return [[x, y], [px, py]];
+      const cells = [];
+      for (; i >= 0; i = prev[i]) cells.push(G.center(gx0 + (i % n), gy0 + ((i / n) | 0)));
+      cells.reverse();
+      cells[0] = [x, y];
+      cells[cells.length - 1] = [px, py];
+      return smooth(G, cells);
+    },
+  };
+}
+
+function dijkstra(G, cx, cy, maxDist) {
   const r = Math.ceil(maxDist / CELL) + 1;
   const n = 2 * r + 1;
   const gx0 = cx - r;
@@ -163,28 +205,7 @@ export function flood(G, x, y, maxDist) {
       push(nc, j);
     }
   }
-  const idx = (px, py) => {
-    const [gx, gy] = G.toCell(px, py);
-    const lx = gx - gx0;
-    const ly = gy - gy0;
-    return lx < 0 || ly < 0 || lx >= n || ly >= n ? -1 : ly * n + lx;
-  };
-  return {
-    dist(px, py) {
-      const i = idx(px, py);
-      return i < 0 ? Infinity : dist[i] * CELL;
-    },
-    path(px, py) {
-      let i = idx(px, py);
-      if (i < 0 || dist[i] === Infinity) return [[x, y], [px, py]];
-      const cells = [];
-      for (; i >= 0; i = prev[i]) cells.push(G.center(gx0 + (i % n), gy0 + ((i / n) | 0)));
-      cells.reverse();
-      cells[0] = [x, y];
-      cells[cells.length - 1] = [px, py];
-      return smooth(G, cells);
-    },
-  };
+  return { dist, prev, gx0, gy0, n };
 }
 
 // Is the straight line between two points walkable on the grid?

@@ -1,7 +1,8 @@
 import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView.jsx';
-import Sidebar from './Sidebar.jsx';
-import TrainPanel from './TrainPanel.jsx';
+import Sidebar, { MonsterCard } from './Sidebar.jsx';
+import TrainPanel, { Busy, CircleCard, SelCard } from './TrainPanel.jsx';
+import { Icon } from './icons.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
 import { ATK_MAGIC, ATK_RANGED, aggregate, loadChronicle, makeFilter, pointInPoly, territoriesNear } from './data.js';
 import { DEFAULT_TRAIN, buildSamples, clusterAt, findKiteLoop, planPulls, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
@@ -37,6 +38,9 @@ const initialFilters = () => ({
 });
 const initialTrain = () => withSpeed({ ...DEFAULT_TRAIN, ...(saved.train || {}) });
 const NO_ROUTE = { path: [], z: null };
+// short chronicle names for the mode rail
+const SHORT = { interlude: 'IL', kamael: 'KA', hellbound: 'HB', gracia1: 'G1', gracia2: 'G2', 'gracia-final': 'GF', 'gracia-epilogue': 'GE', freya: 'FR', 'hi-five': 'H5' };
+const shortName = (c) => SHORT[c.id] || c.name.split(':')[0];
 
 export default function App() {
   const initial = useMemo(readHash, []);
@@ -63,6 +67,14 @@ export default function App() {
   useEffect(() => saveSettings({ areas: showAreas }), [showAreas]);
   useEffect(() => saveSettings({ geo: showGeo, geoOpacity }), [showGeo, geoOpacity]);
   const viewRef = useRef(null); // visible part of the map in game coordinates
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [showLegend, setShowLegend] = useState(saved.legend ?? true);
+  useEffect(() => saveSettings({ legend: showLegend }), [showLegend]);
+  const [showSel, setShowSel] = useState(false); // card with the monsters of the selected areas
+  const [trainTab, setTrainTab] = useState('places'); // results tab of the train planner
+  const [retry, setRetry] = useState(0);
+  const [toast, setToast] = useState(null);
 
   // Remember chronicle, level range and train settings.
   useEffect(() => saveSettings({ chronicle: chronicleId }), [chronicleId]);
@@ -113,7 +125,7 @@ export default function App() {
     return () => {
       alive = false;
     };
-  }, [chronicleId]);
+  }, [chronicleId, retry]);
 
   // Keep the view in the URL so it can be shared.
   useEffect(() => {
@@ -232,10 +244,13 @@ export default function App() {
   const G = tp.walls ? wallGrid : null;
 
   // The AoE limit does not change where the best spots are, so it is not a dependency.
+  // computed only while their tab is open: the search takes a while
+  // (deferred: the tab opens at once with a loading state, the search follows)
+  const wantSpots = useDeferredValue(trainTab) === 'routes';
   const spots = useMemo(
-    () => (weights ? findSpots(index, samples, weights, tp, 10, G, inside) : null),
+    () => (weights && wantSpots ? findSpots(index, samples, weights, tp, 10, G, inside) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weights, samples, index, tp.detach, tp.speed, tp.aggro, tp.leash, tp.zTol, G, inside],
+    [weights, samples, index, tp.detach, tp.speed, tp.aggro, tp.leash, tp.zTol, G, inside, wantSpots],
   );
 
   // Gathering circles: several neighbouring spawn areas within the gathering radius.
@@ -249,16 +264,21 @@ export default function App() {
     [weights, samples, index, tp, circle, G],
   );
   // Where to run in circles with the train on one's back; the pullers bring it there.
-  const kite = useMemo(
-    () => (samples && circle ? findKiteLoop(index, samples, tp, circle.cx, circle.cy, circle.z, G) : null),
+  // (deferred: a picked circle shows at once with a loading state, the plan follows)
+  const dCircle = useDeferredValue(circle);
+  const planReady = dCircle === circle;
+  const kiteNow = useMemo(
+    () => (samples && dCircle ? findKiteLoop(index, samples, tp, dCircle.cx, dCircle.cy, dCircle.z, G) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [index, samples, circle, tp.radius, tp.loop, tp.aggro, tp.zTol, G],
+    [index, samples, dCircle, tp.radius, tp.loop, tp.aggro, tp.zTol, G],
   );
+  const kite = planReady ? kiteNow : undefined;
   // Pull routes inside the circle, one per puller.
-  const pulls = useMemo(
-    () => (weights && circle ? planPulls(samples, weights, tp, circle.cx, circle.cy, circle.z, G, kite && [kite.x, kite.y]) : null),
-    [weights, samples, tp, circle, G, kite],
+  const pullsNow = useMemo(
+    () => (weights && dCircle ? planPulls(samples, weights, tp, dCircle.cx, dCircle.cy, dCircle.z, G, kiteNow && [kiteNow.x, kiteNow.y]) : null),
+    [weights, samples, tp, dCircle, G, kiteNow],
   );
+  const pulls = planReady ? pullsNow : null;
 
   const addPoint = useCallback(
     ({ x, y }) => {
@@ -325,15 +345,52 @@ export default function App() {
       setTimeout(() => {
         const W = onlySel ? trainWeights(index, samples, trainPass, tp, selArea, avoid) : weights;
         const bbox = onlyView ? viewRef.current : null;
+        // the first listed place is that very circle when nothing narrows the search
+        const listed = model === 'circle' && !onlySel && !bbox && clusters && clusters.length ? clusters[0] : null;
         const best =
-          model === 'circle' ? findClusters(index, samples, W, tp, { count: 1, bbox, G, inside })[0] || null : optimizeTrain(index, samples, W, tp, bbox, G, inside);
+          model === 'circle'
+            ? listed || findClusters(index, samples, W, tp, { count: 1, bbox, G, inside })[0] || null
+            : optimizeTrain(index, samples, W, tp, bbox, G, inside);
         setOptimizing(false);
         setOptResult(best ? { retained: best.retained, cx: best.cx, cy: best.cy, top: best.monsters[0]?.m.n, onlySel, model } : { none: true });
         if (best) (model === 'circle' ? onCluster : onSpot)(best);
       }, 30);
     },
-    [weights, samples, index, tp, onSpot, onCluster, trainPass, selArea, avoid, G, inside],
+    [weights, samples, index, tp, onSpot, onCluster, trainPass, selArea, avoid, G, inside, clusters],
   );
+  // a short note on the map after each search
+  useEffect(() => {
+    if (!optResult) return;
+    setToast(optResult);
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [optResult]);
+  // drawing a route or a search area: Esc ends it, Ctrl+Z takes back the last point
+  useEffect(() => {
+    if (!train || !(drawing || areaDrawing)) return;
+    const onKey = (e) => {
+      if (e.target.closest && e.target.closest('input, select, textarea')) return;
+      if (e.key === 'Escape') {
+        if (drawing) setDrawing(false);
+        else {
+          setAreaDrawing(false);
+          setSearchArea((a) => (a.length < 3 ? [] : a));
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (drawing) setRoute((r) => ({ ...r, path: r.path.slice(0, -1) }));
+        else setSearchArea((a) => a.slice(0, -1));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [train, drawing, areaDrawing]);
+  // the selected-areas card closes with the selection
+  useEffect(() => {
+    if (!selArea.size) setShowSel(false);
+  }, [selArea]);
+  // results catching up with the settings and filters (deferred values)
+  const stale = tp !== trainParams || deferredFilters !== filters;
   useEffect(() => setOptResult(null), [chronicleId]);
 
   // The same plan for the 3D view.
@@ -365,15 +422,120 @@ export default function App() {
     [train, route, tp.aggro, tp.radius, evalRoute, circle, pulls, kite, hiddenPulls, searchArea],
   );
 
+
+  const m = selected && index?.byId.get(selected);
+  const excludedList = index ? [...excluded].map((id) => index.byId.get(id)).filter(Boolean) : [];
+  const exclude = (mm) => setExcluded((s) => new Set(s).add(mm.id));
+  const include = (mm) =>
+    setExcluded((s) => {
+      const n = new Set(s);
+      n.delete(mm.id);
+      return n;
+    });
+  const setTrainSet = (patch) => setTrainParams((p) => withSpeed({ ...p, ...patch }));
+
+  // the card on the right of the map: monster, gathering circle or selected areas
+  let card = null;
+  if (!train && m && index)
+    card = (
+      <MonsterCard
+        key={m.id}
+        m={m}
+        index={index}
+        focusTerr={(terr) => setFocus({ terr })}
+        onClose={() => selectMonster(null)}
+        excluded={excluded.has(m.id)}
+        toggleExclude={(mm) => (excluded.has(mm.id) ? include(mm) : exclude(mm))}
+      />
+    );
+  else if (train && evalCircle)
+    card = (
+      <CircleCard
+        c={evalCircle}
+        pulls={pulls}
+        kite={kite}
+        hidden={hiddenPulls}
+        toggle={(i) =>
+          setHiddenPulls((h) => {
+            const n = new Set(h);
+            n.has(i) ? n.delete(i) : n.add(i);
+            return n;
+          })
+        }
+        params={trainParams}
+        set={setTrainSet}
+        onClose={() => setCircle(null)}
+        exclude={exclude}
+        index={index}
+        clusters={clusters}
+        onCluster={onCluster}
+        circle={circle}
+        busy={stale}
+      />
+    );
+  else if (train && showSel && selArea.size)
+    card = <SelCard rows={selRows} params={trainParams} exclude={exclude} clear={() => setSelArea(new Set())} onClose={() => setShowSel(false)} />;
+
+  const switchMode = (md) => {
+    if (md === mode) {
+      setPanelOpen((o) => !o);
+      return;
+    }
+    setMode(md);
+    setDrawing(false);
+    setPanelOpen(true);
+  };
+  const plural = (n, one, few, many) => (n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many);
+  const wallsLoading = train && tp.walls && !wallGrid;
+
   return (
     <div className={`app ${panelOpen ? '' : 'panel-closed'}`}>
+      <nav className="rail" aria-label="Tryb">
+        <div className="logo" aria-hidden="true">
+          L2
+        </div>
+        <button className={`rbtn ${mode === 'mobs' ? 'on' : ''}`} aria-current={mode === 'mobs' ? 'page' : undefined} onClick={() => switchMode('mobs')}>
+          <Icon name="mobs" size={20} />
+          Potwory
+        </button>
+        <button className={`rbtn ${train ? 'on' : ''}`} aria-current={train ? 'page' : undefined} onClick={() => switchMode('train')}>
+          <Icon name="train" size={20} />
+          Planer
+        </button>
+        <button
+          className={`rbtn mobile-only ${filtersOpen ? 'on' : ''}`}
+          onClick={() => {
+            setPanelOpen(true);
+            setFiltersOpen(!filtersOpen);
+          }}
+        >
+          <Icon name="filter" size={20} />
+          Filtry
+        </button>
+        <button className={`rbtn mobile-only ${layersOpen ? 'on' : ''}`} onClick={() => setLayersOpen(!layersOpen)}>
+          <Icon name="layers" size={20} />
+          Warstwy
+        </button>
+        <button
+          className="chron"
+          title={`Kronika: ${chronicle.name}. Kliknij, by zmienić.`}
+          onClick={() => {
+            setPanelOpen(true);
+            setTimeout(() => document.getElementById('chron-select')?.focus(), 0);
+          }}
+        >
+          {shortName(chronicle)}
+        </button>
+      </nav>
       <Sidebar
         chronicles={CHRONICLES}
         chronicleId={chronicleId}
         setChronicleId={setChronicleId}
         index={index}
         error={error}
+        retry={() => setRetry((r) => r + 1)}
         filters={filters}
+        defaults={DEFAULT_FILTERS}
         outrunMax={outrunMax}
         setFilters={setFilters}
         resetFilters={() => setFilters(DEFAULT_FILTERS)}
@@ -383,13 +545,10 @@ export default function App() {
         query={query}
         queryRows={queryRows}
         clearQuery={() => setQuery(null)}
-        focusTerr={(terr) => setFocus({ terr })}
-        togglePanel={() => setPanelOpen((o) => !o)}
         mode={mode}
-        setMode={(m) => {
-          setMode(m);
-          setDrawing(false);
-        }}
+        filtersOpen={filtersOpen}
+        setFiltersOpen={setFiltersOpen}
+        closePanel={() => setPanelOpen(false)}
         trainPanel={
           index && (
             <TrainPanel
@@ -406,8 +565,10 @@ export default function App() {
               evalRoute={evalRoute}
               spots={spots}
               clusters={clusters}
-              evalCircle={evalCircle}
-              pulls={pulls}
+              circle={circle}
+              stale={stale}
+              tab={trainTab}
+              setTab={setTrainTab}
               searchArea={searchArea}
               areaDrawing={areaDrawing}
               setAreaDrawing={(on) => {
@@ -419,36 +580,17 @@ export default function App() {
                 setAreaDrawing(false);
                 setSearchArea([]);
               }}
-              excluded={[...excluded].map((id) => index.byId.get(id)).filter(Boolean)}
-              exclude={(m) => setExcluded((s) => new Set(s).add(m.id))}
-              include={(m) =>
-                setExcluded((s) => {
-                  const n = new Set(s);
-                  n.delete(m.id);
-                  return n;
-                })
-              }
-              hiddenPulls={hiddenPulls}
-              togglePull={(i) =>
-                setHiddenPulls((h) => {
-                  const n = new Set(h);
-                  n.has(i) ? n.delete(i) : n.add(i);
-                  return n;
-                })
-              }
-              kite={kite}
+              excluded={excludedList}
+              exclude={exclude}
+              include={include}
               onCluster={onCluster}
-              clearCircle={() => setCircle(null)}
               floors={floors}
               onSpot={onSpot}
               onOptimize={optimize}
               optimizing={optimizing}
               optResult={optResult}
-              resetParams={() => setTrainParams(DEFAULT_TRAIN)}
+              resetParams={() => setTrainParams(withSpeed({ ...DEFAULT_TRAIN }))}
               selCount={selArea.size}
-              selMobs={selCount}
-              clearSel={() => setSelArea(new Set())}
-              selRows={selRows}
             />
           )
         }
@@ -477,33 +619,171 @@ export default function App() {
           geoSet={geoSet}
           geoOpacity={geoOpacity}
         />
-        <div className="geo-ctl" title="Prawdziwy teren z geodaty L2J (High Five)">
-          <label>
-            <input type="checkbox" checked={showGeo} onChange={(e) => setShowGeo(e.target.checked)} />
-            Teren
-          </label>
-          {showGeo && <input type="range" min="0.2" max="1" step="0.05" value={geoOpacity} onChange={(e) => setGeoOpacity(+e.target.value)} />}
-          <select value={geoSet} onChange={(e) => setGeoSet(e.target.value)} title="Geodata użyta przez teren, widok 3D i wszystkie algorytmy planera trainu">
-            {GEO_SETS.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>
-          <label title="Pokazuje lub ukrywa wielokąty obszarów spawnu">
-            <input type="checkbox" checked={showAreas} onChange={(e) => setShowAreas(e.target.checked)} />
-            Wielokąty
-          </label>
-        </div>
-        {!index && !error && <div className="loading">Wczytywanie danych {chronicle.name}…</div>}
-        {train && drawing && <div className="loading">Rysowanie trasy: klikaj kolejne punkty na mapie</div>}
-        {index && (
-          <button className="view3d-btn" onClick={() => viewRef.current && setView3d([...viewRef.current])} title="Widok 3D widocznego fragmentu mapy">
-            Widok 3D
+
+        <div className="map-tools">
+          <button className={`mbtn ${layersOpen ? 'on' : ''}`} aria-expanded={layersOpen} onClick={() => setLayersOpen(!layersOpen)}>
+            <Icon name="layers" /> Warstwy
           </button>
+          {index && (
+            <button className="mbtn" onClick={() => viewRef.current && setView3d([...viewRef.current])} title="Widok 3D widocznego fragmentu mapy">
+              <Icon name="cube" /> Widok 3D
+            </button>
+          )}
+        </div>
+        {layersOpen && (
+          <div className="pop layers-pop" role="dialog" aria-label="Warstwy mapy">
+            <div className="pop-head">
+              <b className="grow">Warstwy</b>
+              <button className="btn icon ghost" onClick={() => setLayersOpen(false)} aria-label="Zamknij warstwy">
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="pop-body">
+              <label className="tg" title="Prawdziwy teren z geodaty L2J (High Five)">
+                <input type="checkbox" checked={showGeo} onChange={(e) => setShowGeo(e.target.checked)} />
+                <span>Teren z geodaty</span>
+              </label>
+              {showGeo && (
+                <label className="fld sub">
+                  <span>Krycie terenu</span>
+                  <input type="range" min="0.2" max="1" step="0.05" value={geoOpacity} onChange={(e) => setGeoOpacity(+e.target.value)} />
+                </label>
+              )}
+              <label className="fld">
+                <span>Geodata (teren, widok 3D i planer)</span>
+                <select className="csel" value={geoSet} onChange={(e) => setGeoSet(e.target.value)}>
+                  {GEO_SETS.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="tg" title="Pokazuje lub ukrywa wielokąty obszarów spawnu">
+                <input type="checkbox" checked={showAreas} onChange={(e) => setShowAreas(e.target.checked)} />
+                <span>Wielokąty spawnów</span>
+              </label>
+              <label className="tg">
+                <input type="checkbox" checked={showLegend} onChange={(e) => setShowLegend(e.target.checked)} />
+                <span>Legenda</span>
+              </label>
+            </div>
+          </div>
         )}
+
+        <div className="map-status">
+          {!index && !error && (
+            <div className="pill">
+              <span className="spin" aria-hidden="true" /> Wczytywanie danych {chronicle.name}…
+            </div>
+          )}
+          {optimizing && (
+            <div className="pill">
+              <span className="spin" aria-hidden="true" /> Szukam najlepszego miejsca…
+            </div>
+          )}
+          {wallsLoading && (
+            <div className="pill">
+              <span className="spin" aria-hidden="true" /> Wczytywanie ścian z geodaty…
+            </div>
+          )}
+          {train && stale && !optimizing && (
+            <div className="pill">
+              <Busy label="Przeliczam wyniki…" />
+            </div>
+          )}
+          {train && drawing && (
+            <div className="pill banner">
+              <span>
+                <b>Rysowanie trasy</b> · klik dodaje punkt, ostatni = miejsce zbijania
+              </span>
+              <kbd>Ctrl+Z</kbd> cofnij <kbd>Esc</kbd> zakończ
+              <button className="btn pri sm" onClick={() => setDrawing(false)}>
+                Gotowe
+              </button>
+            </div>
+          )}
+          {train && areaDrawing && (
+            <div className="pill banner">
+              <span>
+                <b>Obszar wyszukiwania</b> · klikaj narożniki ({searchArea.length})
+              </span>
+              <kbd>Ctrl+Z</kbd> cofnij
+              <button className="btn pri sm" disabled={searchArea.length < 3} onClick={() => setAreaDrawing(false)}>
+                Zakończ
+              </button>
+              <button
+                className="btn ghost sm"
+                onClick={() => {
+                  setAreaDrawing(false);
+                  setSearchArea([]);
+                }}
+              >
+                Anuluj
+              </button>
+            </div>
+          )}
+          {train && toast && !optimizing && index && (
+            <div className="pill" role="status">
+              {toast.none ? (
+                <span>Brak mobów dla obecnych filtrów.</span>
+              ) : (
+                <>
+                  <span className="dot ok" aria-hidden="true" />
+                  <span>
+                    Najlepszy {toast.model === 'circle' ? 'train w promieniu' : 'trasa'}: <b>~{Math.round(toast.retained * 10) / 10} mobów</b>
+                    {toast.onlySel ? ' z zaznaczonych obszarów' : ''}, {nearestLocationName(index.locations, toast.cx, toast.cy) || toast.top}
+                  </span>
+                </>
+              )}
+              <button className="btn icon ghost" onClick={() => setToast(null)} aria-label="Zamknij komunikat">
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {card && (
+          <aside className="detail" aria-label="Szczegóły">
+            {card}
+          </aside>
+        )}
+
+        {train && selArea.size > 0 && !areaDrawing && !drawing && (
+          <div className="selbar" role="region" aria-label="Zaznaczone obszary">
+            <span className="grow">
+              <b>
+                {selArea.size} {plural(selArea.size, 'zaznaczony obszar', 'zaznaczone obszary', 'zaznaczonych obszarów')}
+              </b>
+              <span className="d">~{Math.round(selCount * 10) / 10} mobów do trainu · Ctrl+klik dodaje</span>
+            </span>
+            <button
+              className={`btn sm ${showSel && !evalCircle ? 'on' : ''}`}
+              onClick={() => {
+                if (evalCircle) {
+                  setCircle(null);
+                  setShowSel(true);
+                } else setShowSel(!showSel);
+              }}
+            >
+              Lista mobów
+            </button>
+            <button className="btn ghost sm" onClick={() => setSelArea(new Set())}>
+              Wyczyść
+            </button>
+          </div>
+        )}
+
         {view3d && index && (
-          <Suspense fallback={<div className="loading">Ładowanie widoku 3D…</div>}>
+          <Suspense
+            fallback={
+              <div className="map-status">
+                <div className="pill">
+                  <span className="spin" aria-hidden="true" /> Ładowanie widoku 3D…
+                </div>
+              </div>
+            }
+          >
             <Map3D
               cfg={chronicle.map}
               index={index}
@@ -519,19 +799,13 @@ export default function App() {
             />
           </Suspense>
         )}
-        {/* phones only: brings back the panel closed with its ✕ */}
-        {!panelOpen && (
-          <button className="panel-toggle" onClick={() => setPanelOpen(true)}>
-            Pokaż panel
-          </button>
-        )}
-        <Legend train={train} />
+        {showLegend && <Legend train={train} onHide={() => setShowLegend(false)} />}
       </main>
     </div>
   );
 }
 
-function Legend({ train }) {
+function Legend({ train, onHide }) {
   return (
     <div className="legend">
       <div className="legend-bar" />
@@ -547,10 +821,18 @@ function Legend({ train }) {
         <span className="absent-box" /> brak w tej kronice
       </div>
       {train && (
-        <div className="legend-row">
-          <span className="route-ok" /> w trainie <span className="route-lost" /> odpięte
-        </div>
+        <>
+          <div className="legend-row">
+            <span className="route-ok" /> w trainie <span className="route-lost" /> odpięte
+          </div>
+          <div className="legend-row">
+            <span className="avoid-box" /> omijane przez planer
+          </div>
+        </>
       )}
+      <button className="btn ghost sm legend-hide" onClick={onHide}>
+        Ukryj legendę
+      </button>
     </div>
   );
 }

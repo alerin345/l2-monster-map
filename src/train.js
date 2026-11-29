@@ -153,7 +153,7 @@ export function trainWeights(index, S, pass, params, onlyTerr = null, avoid = nu
   return { w, cntA, cntP, entA, entP, bad, badT: anyBad ? badT : null };
 }
 
-function forNear(S, x, y, r, fn) {
+function forNear(S, x, y, r, fn, buckets = S.buckets) {
   const b0x = Math.floor((x - r) / BUCKET);
   const b1x = Math.floor((x + r) / BUCKET);
   const b0y = Math.floor((y - r) / BUCKET);
@@ -161,7 +161,7 @@ function forNear(S, x, y, r, fn) {
   const r2 = r * r;
   for (let bx = b0x; bx <= b1x; bx++) {
     for (let by = b0y; by <= b1y; by++) {
-      const b = S.buckets.get(bkey(bx, by));
+      const b = buckets.get(bkey(bx, by));
       if (!b) continue;
       for (const i of b) {
         const dx = S.sx[i] - x;
@@ -173,6 +173,22 @@ function forNear(S, x, y, r, fn) {
   }
 }
 
+// Buckets holding only the sample points that weigh something or are avoided, for the
+// given weights. Points left out add nothing to any sum, so results stay the same; with a
+// narrow level range most points weigh nothing and the searches get much faster.
+const liveCache = new WeakMap();
+function live(S, W) {
+  const c = liveCache.get(W);
+  if (c && c.S === S) return c.b;
+  const b = new Map();
+  for (const [k, list] of S.buckets) {
+    const keep = list.filter((i) => W.w[i] || W.w[i + S.n] || (W.bad && W.bad[i]));
+    if (keep.length) b.set(k, keep);
+  }
+  liveCache.set(W, { S, b });
+  return b;
+}
+
 // Calls fn(j) for every item the puller picks up standing at (x, y) on floor z.
 function forItems(S, W, x, y, z, P, fn) {
   const ra2 = P.aggro * P.aggro;
@@ -181,7 +197,7 @@ function forItems(S, W, x, y, z, P, fn) {
     if (z !== null && Math.abs(S.sz[i] - z) > P.zTol) return;
     if (W.w[i] && d2 <= ra2) fn(i);
     if (W.w[i + S.n] && d2 <= rp2) fn(i + S.n);
-  });
+  }, live(S, W));
 }
 
 // Is a sample point of a bad spawn area (see trainWeights) within r of (x, y) on floor z?
@@ -535,6 +551,7 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
   // monsters inside the circle (the ones near avoided monsters weigh nothing, see trainWeights)
   // with P.clearCircle a circle holding an avoided monster is out (-1)
   const strict = P.clearCircle && W.bad;
+  const LB = live(S, W);
   const sumAt = (x, y, z) => {
     let s = 0;
     let bad = false;
@@ -542,7 +559,7 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
       if (bad || d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol) return;
       if (strict && W.bad[i]) bad = true;
       s += W.w[i] + W.w[i + S.n];
-    });
+    }, LB);
     return bad ? -1 : s;
   };
   // Start points: weighted centre of the monsters in every cell of size R/2 and floor.
@@ -608,7 +625,7 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
         if (bad || d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol || F.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
         if (strict && W.bad[i]) bad = true;
         s += W.w[i] + W.w[i + S.n];
-      });
+      }, LB);
       return bad ? -1 : s;
     };
     // different places only: many start points climb to the same circle
