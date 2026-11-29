@@ -208,11 +208,21 @@ input:focus {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.aggro {
+.aggro,
+.social {
   display: inline-block;
   margin-left: 6px;
   color: #ff6b5a;
   font-weight: 800;
+}
+.social {
+  color: #ffa726;
+}
+.leaflet-tooltip .aggro,
+.leaflet-tooltip .social,
+.map3d-tip .aggro,
+.map3d-tip .social {
+  margin-left: 4px;
 }
 .tag {
   display: inline-block;

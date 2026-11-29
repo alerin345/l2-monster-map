@@ -103,6 +103,7 @@ function MonsterList({ monsters, params }) {
             {a.m.n}
             <Spd m={a.m} slow={a.m.run < params.speed} />
             {!a.m.ag && <span className="tag tag-c">pasywny</span>}
+            {a.m.soc ? <span className="social" title="Social">!</span> : null}
             {a.m.atk & ATK_MAGIC ? <span className="tag tag-atk">mag</span> : null}
             {a.m.atk & ATK_RANGED ? <span className="tag tag-atk">dyst</span> : null}
           </span>

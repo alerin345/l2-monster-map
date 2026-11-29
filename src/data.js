@@ -2,7 +2,7 @@ const cache = new Map();
 
 export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
-  const p = fetch(`/data/${id}.json?v=6`) // bump when the data format changes
+  const p = fetch(`/data/${id}.json?v=8`) // bump when the data format changes
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
@@ -59,8 +59,8 @@ export function buildIndex(raw) {
   });
 
   const byId = new Map();
-  const monsters = raw.monsters.map(([id, n, t, lv, k, r, ag, hp, xp, sp, spawns, run = 0, walk = 0, sk = [], rng = 0, atk = 0]) => {
-    const m = { id, n, t, lv, k, r, ag, hp, xp, sp, run, walk, sk, rng, atk, total: 0, s: [], terr: [], spots: [] };
+  const monsters = raw.monsters.map(([id, n, t, lv, k, r, ag, hp, xp, sp, spawns, run = 0, walk = 0, sk = [], rng = 0, atk = 0, soc = 0]) => {
+    const m = { id, n, t, lv, k, r, ag, hp, xp, sp, run, walk, sk, rng, atk, soc, total: 0, s: [], terr: [], spots: [] };
     m.k = classify(m);
     for (const [ai, c, pts] of spawns) {
       const ter = territories[ai];
@@ -165,6 +165,12 @@ const ELEMENTS = [
   [256, 'bez atrybutu'],
 ];
 export const magicElements = (m) => ELEMENTS.filter(([b]) => m.atk & b).map(([, n]) => n);
+
+// Marks after a monster name in map tooltips: red ! aggressive, orange ! social (others of
+// its group join in when one is attacked).
+export const marksHtml = (m) =>
+  (m.ag ? '<b class="aggro" title="Agresywny">!</b>' : '') +
+  (m.soc ? `<b class="social" title="Social: po uderzeniu pomagają mu inne potwory (zasięg ${m.soc})">!</b>` : '');
 
 // Short attack description for tooltips: "magia: wiatr, ogień · dystans".
 export function attackNote(m) {

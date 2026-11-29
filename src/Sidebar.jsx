@@ -57,6 +57,7 @@ function MonsterRow({ m, count, onClick, active }) {
         {m.atk & ATK_MAGIC ? <span className="tag tag-atk" title={`Bije magią: ${magicElements(m).join(', ')}`}>mag</span> : null}
         {m.atk & ATK_RANGED ? <span className="tag tag-atk" title="Bije z dystansu">dyst</span> : null}
         {m.ag ? <span className="aggro" title="Agresywny">!</span> : null}
+        {m.soc ? <span className="social" title={`Social: po uderzeniu pomagają mu inne potwory (zasięg ${m.soc})`}>!</span> : null}
       </span>
       <span className="count" title="Liczba jednocześnie respawnujących się sztuk">
         {fmt(count)}×
@@ -126,6 +127,10 @@ function MonsterDetails({ m, index, focusTerr, back }) {
         <div>
           <span>Agresywny</span>
           {m.ag ? 'tak' : 'nie'}
+        </div>
+        <div title="Po uderzeniu pomagają mu inne potwory z jego grupy w tym zasięgu">
+          <span>Social</span>
+          {m.soc ? `tak (zasięg ${m.soc})` : 'nie'}
         </div>
         <div>
           <span>HP</span>

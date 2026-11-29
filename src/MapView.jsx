@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { SCALE } from './chronicles.js';
-import { aggregate, areaColor, attackNote, fmt, territoriesNear } from './data.js';
+import { aggregate, areaColor, attackNote, fmt, marksHtml, territoriesNear } from './data.js';
 import { loadGeoIndex, regionBounds, reliefUrl } from './geo.js';
 
 const TAG = { q: ' · Quest', c: ' · NPC', r: ' · Raid Boss' };
@@ -253,7 +253,7 @@ const SpawnCanvas = L.Canvas.extend({
 function tipRows(rows) {
   const html = rows
     .slice(0, 12)
-    .map((r) => `<div><b>${fmt(r.count)}×</b> ${esc(r.m.n)}${r.m.run ? ` <span class="tl">(${r.m.run})</span>` : ''} <span class="tl">Lv ${r.m.lv}${TAG[r.m.k] || ''}${r.m.atk ? ' · ' + attackNote(r.m) : ''}</span></div>`)
+    .map((r) => `<div><b>${fmt(r.count)}×</b> ${esc(r.m.n)}${r.m.run ? ` <span class="tl">(${r.m.run})</span>` : ''}${marksHtml(r.m)} <span class="tl">Lv ${r.m.lv}${TAG[r.m.k] || ''}${r.m.atk ? ' · ' + attackNote(r.m) : ''}</span></div>`)
     .join('');
   return html + (rows.length > 12 ? `<div class="tl">+${rows.length - 12} więcej…</div>` : '');
 }
@@ -324,7 +324,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
         let key = '';
         if (h?.type === 'raid') {
           key = 'r' + h.m.id;
-          html = `<b>${esc(h.m.n)}</b>${h.m.run ? ` <span class="tl">(${h.m.run})</span>` : ''} <span class="tl">Raid Boss · Lv ${h.m.lv}</span>`;
+          html = `<b>${esc(h.m.n)}</b>${h.m.run ? ` <span class="tl">(${h.m.run})</span>` : ''}${marksHtml(h.m)} <span class="tl">Raid Boss · Lv ${h.m.lv}</span>`;
         } else if (h?.type === 'loc') {
           key = 'l' + h.loc.n;
           html = `<b>${esc(h.loc.n)}</b>${h.loc.lv ? ` <span class="tl">Lv ${esc(h.loc.lv)}</span>` : ''}`;
