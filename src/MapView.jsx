@@ -98,6 +98,32 @@ const SpawnCanvas = L.Canvas.extend({
       ctx.strokeStyle = '#000';
       ctx.stroke();
     }
+    if (r.kite) {
+      // kiting loop: the puller runs around it with the train behind him
+      const kx = r.kite.x * a + bx;
+      const ky = r.kite.y * a + by;
+      const kr = Math.max(5, r.kite.r * a);
+      ctx.beginPath();
+      ctx.arc(kx, ky, kr, 0, Math.PI * 2);
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ffa726';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // arrow on the loop showing the running direction
+      const ang = -Math.PI / 4;
+      const ax = kx + Math.cos(ang) * kr;
+      const ay = ky + Math.sin(ang) * kr;
+      const tx = -Math.sin(ang);
+      const ty = Math.cos(ang);
+      ctx.beginPath();
+      ctx.moveTo(ax + tx * 9, ay + ty * 9);
+      ctx.lineTo(ax - tx * 3 + Math.cos(ang) * 6, ay - ty * 3 + Math.sin(ang) * 6);
+      ctx.lineTo(ax - tx * 3 - Math.cos(ang) * 6, ay - ty * 3 - Math.sin(ang) * 6);
+      ctx.closePath();
+      ctx.fillStyle = '#ffa726';
+      ctx.fill();
+    }
     if (r.pulls) {
       // pull routes, one colour per puller
       ctx.lineCap = 'round';

@@ -115,7 +115,7 @@ function MonsterList({ monsters, params }) {
 }
 
 // What a gathering circle holds.
-function CircleSummary({ c, pulls, params, onClose }) {
+function CircleSummary({ c, pulls, kite, params, onClose }) {
   const whole = c.areas.filter((a) => a.frac >= 0.5).length;
   return (
     <div className="train-summary">
@@ -164,8 +164,23 @@ function CircleSummary({ c, pulls, params, onClose }) {
         </div>
       )}
       <div className="hint">
-        Puller zbiera moby ze wszystkich obszarów spawnu w kole (zaznaczone na różowo) i ściąga je do środka (żółty punkt), gdzie
-        magowie zbijają train. Obszar tylko częściowo w kole liczy się proporcjonalnie.
+        Puller zbiera moby ze wszystkich obszarów spawnu w kole (zaznaczone na różowo) i ściąga je na kółko (pomarańczowe), po
+        którym biega z trainem na plecach, a magowie je zbijają. Obszar tylko częściowo w kole liczy się proporcjonalnie.
+      </div>
+      <div className={kite ? 'info' : 'warn'}>
+        {kite ? (
+          <>
+            <b>Kółko do biegania</b> (pomarańczowe, promień {fmt(kite.r)}):{' '}
+            {kite.dist < 300 ? 'w środku koła' : `${fmt(Math.round(kite.dist))} od środka`}. Bez ścian i bez agresywnych mobów w zasięgu
+            aggro, więc puller biega w kółko z trainem na plecach, a magowie zbijają go ze środka kółka. Trasy pullerów kończą się
+            tutaj.
+          </>
+        ) : (
+          <>
+            Brak miejsca na kółko o promieniu {fmt(params.loop)} w tym kole: wszędzie są ściany albo agresywne moby w zasięgu aggro.
+            Zmniejsz promień kółka w ustawieniach.
+          </>
+        )}
       </div>
       {pulls?.length > 0 && (
         <ul className="pulls">
@@ -188,7 +203,7 @@ function CircleSummary({ c, pulls, params, onClose }) {
 export default function TrainPanel(props) {
   const { index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot } = props;
   const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel, selRows } = props;
-  const { clusters, evalCircle, onCluster, clearCircle, pulls } = props;
+  const { clusters, evalCircle, onCluster, clearCircle, pulls, kite } = props;
   const [onlyView, setOnlyView] = useState(false);
   const [onlySel, setOnlySel] = useState(true); // applies only once some areas are selected
   const useSel = onlySel && selCount > 0;
@@ -251,7 +266,7 @@ export default function TrainPanel(props) {
         )}
       </div>
 
-      {evalCircle && <CircleSummary c={evalCircle} pulls={pulls} params={params} onClose={clearCircle} />}
+      {evalCircle && <CircleSummary c={evalCircle} pulls={pulls} kite={kite} params={params} onClose={clearCircle} />}
 
       {selRows?.length > 0 && (
         <div className="sel-areas">
@@ -283,6 +298,14 @@ export default function TrainPanel(props) {
       </div>
       <div className="params">
         <Num label="Limit celów AoE" value={params.limit} min={1} onChange={(v) => set({ limit: v })} />
+        <Num
+          label="Promień kółka"
+          value={params.loop}
+          min={100}
+          step={50}
+          onChange={(v) => set({ loop: v })}
+          hint="Promień kółka, po którym puller biega z trainem na plecach, gdy magowie go zbijają (jednostki gry)"
+        />
         <Num
           label="Promień zbierania"
           value={params.radius}

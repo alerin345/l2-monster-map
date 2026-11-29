@@ -4,7 +4,7 @@ import Sidebar from './Sidebar.jsx';
 import TrainPanel from './TrainPanel.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
 import { ATK_MAGIC, ATK_RANGED, aggregate, loadChronicle, makeFilter, territoriesNear } from './data.js';
-import { DEFAULT_TRAIN, buildSamples, clusterAt, planPulls, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
+import { DEFAULT_TRAIN, buildSamples, clusterAt, findKiteLoop, planPulls, evaluateRoute, findClusters, findSpots, floorsNear, optimizeTrain, trainWeights, withSpeed } from './train.js';
 import { loadSettings, saveSettings } from './storage.js';
 import { loadWalls } from './walk.js';
 import { nearestLocationName } from './train.js';
@@ -215,10 +215,16 @@ export default function App() {
     () => (weights && circle ? clusterAt(index, samples, weights, tp, circle.cx, circle.cy, circle.z, G) : null),
     [weights, samples, index, tp, circle, G],
   );
+  // Where to run in circles with the train on one's back; the pullers bring it there.
+  const kite = useMemo(
+    () => (samples && circle ? findKiteLoop(index, samples, tp, circle.cx, circle.cy, circle.z, G) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [index, samples, circle, tp.radius, tp.loop, tp.aggro, tp.zTol, G],
+  );
   // Pull routes inside the circle, one per puller.
   const pulls = useMemo(
-    () => (weights && circle ? planPulls(samples, weights, tp, circle.cx, circle.cy, circle.z, G) : null),
-    [weights, samples, tp, circle, G],
+    () => (weights && circle ? planPulls(samples, weights, tp, circle.cx, circle.cy, circle.z, G, kite && [kite.x, kite.y]) : null),
+    [weights, samples, tp, circle, G, kite],
   );
 
   const addPoint = useCallback(
@@ -306,9 +312,10 @@ export default function App() {
             cut: evalRoute ? evalRoute.cut : 0,
             circle: circle && { x: circle.cx, y: circle.cy, r: tp.radius },
             pulls: circle && pulls ? pulls.map((p) => ({ path: p.path, color: p.color })) : null,
+            kite: circle && kite,
           }
         : null,
-    [train, route, tp.aggro, tp.radius, evalRoute, circle, pulls],
+    [train, route, tp.aggro, tp.radius, evalRoute, circle, pulls, kite],
   );
 
   return (
@@ -354,6 +361,7 @@ export default function App() {
               clusters={clusters}
               evalCircle={evalCircle}
               pulls={pulls}
+              kite={kite}
               onCluster={onCluster}
               clearCircle={() => setCircle(null)}
               floors={floors}

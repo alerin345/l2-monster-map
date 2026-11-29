@@ -39,6 +39,7 @@ export const DEFAULT_TRAIN = withSpeed({
   outrun: 18, // speed the puller needs over a monster to outrun it (158 vs 140)
   pullers: 1, // pullers gathering one circle together, each from its own part
   walls: true, // walls and cliffs from geodata block the way
+  loop: 500, // radius of the loop the puller runs with the train behind him while the mages kill it
 });
 
 const BUCKET = 500;
@@ -674,6 +675,62 @@ export function clusterAt(index, S, W, P, x, y, z, G = null) {
 
 const MOBS_PER_STOP = 1.5; // expected monsters a puller picks up at one stop of his route
 
+// Aggressive monsters of every spawn area (any filter) spread over its sample points: a
+// kiting loop must keep away from them, or the train grows by itself.
+function aggroAll(index, S) {
+  if (S.aggAll) return S.aggAll;
+  const per = new Float64Array(index.territories.length);
+  for (const t of index.territories) for (const e of t.entries) if (e.m.ag) per[t.id] += e.c;
+  const w = new Float64Array(S.n);
+  for (let i = 0; i < S.n; i++) w[i] = per[S.st[i]] / S.per[S.st[i]];
+  S.aggAll = w;
+  return w;
+}
+
+// The place to run in circles with the train on one's back while the mages kill it: a
+// loop of radius P.loop with no walls on it (geodata) and no aggressive monster within
+// its aggro range, as close to the gathering circle's centre as possible, reachable on
+// foot from there. Null when there is none within the circle.
+export function findKiteLoop(index, S, P, cx, cy, z, G = null) {
+  const R = Math.max(100, P.radius);
+  const L = Math.max(100, P.loop);
+  const agg = aggroAll(index, S);
+  const F = G ? flood(G, cx, cy, R * DETOUR) : null;
+  const clean = (x, y) => {
+    // no aggressive monster close enough to notice the puller on the loop
+    let hit = false;
+    forNear(S, x, y, L + P.aggro, (i) => {
+      if (!hit && agg[i] > 0 && Math.abs(S.sz[i] - z) <= P.zTol) hit = true;
+    });
+    if (hit) return false;
+    if (!G) return true;
+    // every block of the loop's disc (plus a margin) is open on all sides
+    const [gx, gy] = G.toCell(x, y);
+    const rb = Math.ceil((L + 128) / 128);
+    for (let dx = -rb; dx <= rb; dx++)
+      for (let dy = -rb; dy <= rb; dy++) {
+        if (dx * dx + dy * dy > rb * rb) continue;
+        if ((G.bits(gx + dx, gy + dy) & 3) !== 3 || (G.bits(gx + dx - 1, gy + dy) & 1) === 0 || (G.bits(gx + dx, gy + dy - 1) & 2) === 0) return false;
+      }
+    return true;
+  };
+  let best = null;
+  const step = 256;
+  for (let ox = -R; ox <= R; ox += step)
+    for (let oy = -R; oy <= R; oy += step) {
+      const d = Math.hypot(ox, oy);
+      if (d > R) continue;
+      if (best && d >= best.dist) continue;
+      const x = cx + ox;
+      const y = cy + oy;
+      const walk = F ? F.dist(x, y) : d;
+      if (walk > R * DETOUR) continue;
+      if (!clean(x, y)) continue;
+      best = { x, y, r: L, dist: d, walk };
+    }
+  return best;
+}
+
 export const PULLER_COLORS = ['#3dff8a', '#4fd1ff', '#ffd54a', '#ff8a65', '#c9a8ff', '#ff4fd8'];
 
 // Pull routes for a gathering circle: every puller starts at the centre (where the mages
@@ -681,7 +738,8 @@ export const PULLER_COLORS = ['#3dff8a', '#4fd1ff', '#ffd54a', '#ff8a65', '#c9a8
 // back. The circle is split into angular sectors holding about the same number of
 // monsters, one per puller. With walls (G) the routes go around walls and cliffs and
 // monsters that cannot be walked to are left out.
-export function planPulls(S, W, P, cx, cy, z, G = null) {
+// `home` ([x, y]) is where the routes start and end (the kiting loop), default the centre.
+export function planPulls(S, W, P, cx, cy, z, G = null, home = null) {
   const R = Math.max(100, P.radius);
   const n = Math.max(1, Math.min(PULLER_COLORS.length, P.pullers | 0));
   const F0 = G ? flood(G, cx, cy, R * DETOUR) : null;
@@ -783,7 +841,8 @@ export function planPulls(S, W, P, cx, cy, z, G = null) {
   return groups
     .filter((g) => g.length)
     .map((g, k) => {
-      const nodes = [{ x: cx, y: cy }, ...g];
+      const [hx, hy] = home || [cx, cy];
+      const nodes = [{ x: hx, y: hy }, ...g];
       const m = nodes.length;
       let reach = 0;
       for (const p of g) reach = Math.max(reach, Math.hypot(p.x - cx, p.y - cy));
@@ -828,7 +887,7 @@ export function planPulls(S, W, P, cx, cy, z, G = null) {
           }
       }
       let length = 0;
-      const path = [[cx, cy]];
+      const path = [[hx, hy]];
       for (let q = 1; q < order.length; q++) {
         const u = order[q - 1];
         const v = order[q];
