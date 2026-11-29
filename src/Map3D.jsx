@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { SCALE } from './chronicles.js';
 import { aggregate, areaColor, fmt, tipRowsHtml } from './data.js';
 import { heightSampler, loadGeoIndex, reliefCanvas } from './geo.js';
+import { loadWalls } from './walk.js';
 
 const U = 100; // game units per scene unit
 const SLAB = 1.2; // slab thickness in scene units
@@ -66,6 +67,27 @@ function label(text) {
   return s;
 }
 
+// Walls and cliffs the train planner does not cross (see walk.js), drawn as red edges on
+// the terrain texture: where there is no red line, one can walk through, also under trees.
+function paintWalls(canvas, G, [x0, y0, x1, y1]) {
+  const ctx = canvas.getContext('2d');
+  const k = canvas.width / (x1 - x0); // px per game unit
+  const B = 128;
+  const w = Math.max(1, B * k * 0.22);
+  const [g0x, g0y] = G.toCell(x0, y0);
+  const [g1x, g1y] = G.toCell(x1, y1);
+  ctx.fillStyle = 'rgba(255, 59, 48, 0.85)';
+  for (let gy = g0y; gy <= g1y; gy++)
+    for (let gx = g0x; gx <= g1x; gx++) {
+      const [cx, cy] = G.center(gx, gy);
+      const px = (cx - B / 2 - x0) * k;
+      const py = (cy - B / 2 - y0) * k;
+      const b = G.bits(gx, gy);
+      if (!(b & 1)) ctx.fillRect(px + B * k - w / 2, py, w, B * k); // east side closed
+      if (!(b & 2)) ctx.fillRect(px, py + B * k - w / 2, B * k, w); // south side closed
+    }
+}
+
 export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection, plan, title, onClose, geoSet = 'geo' }) {
   const hostRef = useRef(null);
   const tipRef = useRef(null);
@@ -73,6 +95,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
   const [exag, setExag] = useState(2);
   const [opacity, setOpacity] = useState(1);
   const [groundMode, setGroundMode] = useState('geo'); // 'geo' terrain or 'map' drawn map
+  const [showWalls, setShowWalls] = useState(true); // walls and cliffs of the train planner on the terrain
   const [terrainNote, setTerrainNote] = useState('');
   const [stats, setStats] = useState(null);
 
@@ -143,8 +166,9 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           flatGround();
           return;
         }
-        const [sample, canvas] = await Promise.all([heightSampler(gi, bbox), reliefCanvas(gi, bbox)]);
+        const [sample, canvas, walls] = await Promise.all([heightSampler(gi, bbox), reliefCanvas(gi, bbox), showWalls ? loadWalls(geoSet) : null]);
         if (!alive) return;
+        if (walls) paintWalls(canvas, walls, bbox);
         const gw = bx1 - bx0;
         const gh = by1 - by0;
         const step = Math.max(128, Math.ceil(Math.max(gw, gh) / 400 / 128) * 128);
@@ -177,7 +201,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           const v = sample(x, y);
           return v === null ? null : sy(v);
         });
-        setTerrainNote('Teren z geodaty L2J (najwyższa warstwa; lochy pod ziemią widać po zmniejszeniu przezroczystości).');
+        setTerrainNote('Teren z geodaty L2J: ziemia pod drzewami i dachami (olbrzymie drzewa spłaszczone); czerwone krawędzie to ściany i klify. Lochy pod ziemią widać po zmniejszeniu krycia.');
       })();
     } else {
       setTerrainNote('');
@@ -497,7 +521,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     };
     // the scene is rebuilt only when the region or data change; sliders update it in place
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, index, pass, bbox, route, routeZ, selection, plan, groundMode, geoSet]);
+  }, [cfg, index, pass, bbox, route, routeZ, selection, plan, groundMode, geoSet, showWalls]);
 
   useEffect(() => {
     if (apiRef.current.lift) apiRef.current.lift.scale.y = exag;
@@ -528,6 +552,12 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           Krycie
           <input type="range" min="0" max="1" step="0.05" value={opacity} onChange={(e) => setOpacity(+e.target.value)} />
         </label>
+        {groundMode === 'geo' && (
+          <label title="Czerwone krawędzie: ściany i klify, przez które planer trainu nie przechodzi. Bez czerwonej linii można przejść, także pod drzewami.">
+            <input type="checkbox" checked={showWalls} onChange={(e) => setShowWalls(e.target.checked)} />
+            Ściany
+          </label>
+        )}
         <button className="top-btn" onClick={() => apiRef.current.topView?.()}>
           Z góry
         </button>
