@@ -65,7 +65,7 @@ function Summary({ ev, params, exclude }) {
       </div>
       {ev.danger && (
         <div className="warn">
-          W pobliżu są agresywne potwory, których nie pullujesz (magowie, łucznicy, za szybkie albo pominięte): same dołączą do trainu.
+          W pobliżu są agresywne potwory odfiltrowane checkboxami (magowie, łucznicy albo za szybkie): same dołączą do trainu.
         </div>
       )}
       {over && (
@@ -110,7 +110,7 @@ function MonsterList({ monsters, params, exclude }) {
           </span>
           <span className="count">~{r1(a.count)}</span>
           {exclude && (
-            <button className="link skip" title="Nie pulluj tego moba: planer go pominie, a od agresywnego trzyma się z dala" onClick={() => exclude(a.m)}>
+            <button className="link skip" title="Nie pulluj tego moba: planer go nie liczy, a miejsca z nim zostają (pullujesz moby wokół niego)" onClick={() => exclude(a.m)}>
               ✕
             </button>
           )}
@@ -166,7 +166,7 @@ function CircleSummary({ c, pulls, kite, hidden, toggle, params, onClose, exclud
       </div>
       {c.danger && (
         <div className="warn">
-          W pobliżu są agresywne potwory, których nie pullujesz (magowie, łucznicy, za szybkie albo pominięte): same dołączą do trainu.
+          W pobliżu są agresywne potwory odfiltrowane checkboxami (magowie, łucznicy albo za szybkie): same dołączą do trainu.
         </div>
       )}
       <div className="hint">

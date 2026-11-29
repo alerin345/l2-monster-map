@@ -91,7 +91,7 @@ export default function App() {
   // area the best train spots are searched in, drawn by clicking its corners
   const [searchArea, setSearchArea] = useState([]);
   const [areaDrawing, setAreaDrawing] = useState(false);
-  // monsters the pullers leave alone: not pulled, and kept away from when aggressive
+  // monsters the pullers leave alone: not pulled and not counted (places with them stay)
   const [excluded, setExcluded] = useState(() => new Set(saved.excluded || []));
   useEffect(() => saveSettings({ excluded: [...excluded] }), [excluded]);
 
@@ -190,12 +190,11 @@ export default function App() {
   const samples = useMemo(() => (index && train ? buildSamples(index) : null), [index, train]);
   // Monsters that must not be in the train (magic / ranged attackers, by the filters).
   const avoidMask = (filters.noMagic ? ATK_MAGIC : 0) | (filters.noRanged ? ATK_RANGED : 0);
+  // (monsters the user chose not to pull are only left out of the count, see trainPass: one
+  // can pull the monsters around them without waking them)
   const avoid = useMemo(
-    () =>
-      avoidMask || maxRun !== null || excluded.size
-        ? (m) => (m.atk & avoidMask) !== 0 || (maxRun !== null && m.run > maxRun) || excluded.has(m.id)
-        : null,
-    [avoidMask, maxRun, excluded],
+    () => (avoidMask || maxRun !== null ? (m) => (m.atk & avoidMask) !== 0 || (maxRun !== null && m.run > maxRun) : null),
+    [avoidMask, maxRun],
   );
   // monsters the train planner counts: the filters minus the ones left alone
   const trainPass = useMemo(() => (excluded.size ? (m) => pass(m) && !excluded.has(m.id) : pass), [pass, excluded]);
