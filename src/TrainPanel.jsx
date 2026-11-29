@@ -165,8 +165,9 @@ function CircleSummary({ c, pulls, kite, hidden, toggle, params, onClose, exclud
         </div>
       </div>
       {c.danger && (
-        <div className="warn">
-          W pobliżu są agresywne potwory odfiltrowane checkboxami (magowie, łucznicy albo za szybkie): same dołączą do trainu.
+        <div className="info">
+          W kole są omijane obszary (czerwone obrysy) z agresywnymi magami, łucznikami albo szybkimi mobami. Liczą się tylko moby
+          poza ich zasięgiem aggro; prowadząc train, trzymaj się od nich z daleka.
         </div>
       )}
       <div className="hint">

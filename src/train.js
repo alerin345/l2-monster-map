@@ -98,8 +98,8 @@ export function buildSamples(index) {
 // passive. Raid bosses, minions and monsters that give no EXP are left out.
 // With `onlyTerr` (a Set of territory ids) only those spawn areas count. With `avoid`
 // (a monster predicate, e.g. magic or ranged attackers) spawn areas holding an aggressive
-// monster it matches are "bad": a train must not come near them, since such a monster
-// joins the train by itself.
+// monster it matches are "bad": such a monster joins the train by itself, so the monsters
+// within its aggro range do not count and pull routes keep away from it.
 export function trainWeights(index, S, pass, params, onlyTerr = null, avoid = null) {
   const T = index.territories.length;
   const cntA = new Float64Array(T);
@@ -140,6 +140,15 @@ export function trainWeights(index, S, pass, params, onlyTerr = null, avoid = nu
     w[i + S.n] = cntP[t] / S.per[t];
     if (bad && badT[t]) bad[i] = 1;
   }
+  // monsters within aggro range of an avoided one cannot be pulled without waking it: they
+  // do not count (this includes the other monsters of the avoided spawn areas)
+  if (bad)
+    for (let i = 0; i < S.n; i++) {
+      if (!bad[i]) continue;
+      forNear(S, S.sx[i], S.sy[i], params.aggro, (j) => {
+        if (Math.abs(S.sz[j] - S.sz[i]) <= params.zTol) w[j] = w[j + S.n] = 0;
+      });
+    }
   return { w, cntA, cntP, entA, entP, bad, badT: anyBad ? badT : null };
 }
 
@@ -522,16 +531,14 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
   const R = Math.max(100, P.radius);
   const R2 = R * R;
   const inBox = (x, y) => (!bbox || (x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3])) && (!inside || inside(x, y));
-  // monsters inside the circle; -1 when an aggressive monster the filters exclude is there
+  // monsters inside the circle (the ones near avoided monsters weigh nothing, see trainWeights)
   const sumAt = (x, y, z) => {
     let s = 0;
-    let bad = false;
     forNear(S, x, y, R, (i, d2) => {
-      if (bad || d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol) return;
-      if (W.bad && W.bad[i]) bad = true;
-      else s += W.w[i] + W.w[i + S.n];
+      if (d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol) return;
+      s += W.w[i] + W.w[i + S.n];
     });
-    return bad ? -1 : s;
+    return s;
   };
   // Start points: weighted centre of the monsters in every cell of size R/2 and floor.
   const cell = R / 2;
@@ -591,13 +598,11 @@ export function findClusters(index, S, W, P, { count = 10, bbox = null, G = null
     const sumWalk = (x, y, z) => {
       const F = flood(G, x, y, R * DETOUR);
       let s = 0;
-      let bad = false;
-      forNear(S, x, y, R, (i, d2) => {
-        if (bad || d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol || F.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
-        if (W.bad && W.bad[i]) bad = true;
-        else s += W.w[i] + W.w[i + S.n];
+        forNear(S, x, y, R, (i, d2) => {
+        if (d2 > R2 || Math.abs(S.sz[i] - z) > P.zTol || F.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
+        s += W.w[i] + W.w[i + S.n];
       });
-      return bad ? -1 : s;
+      return s;
     };
     // different places only: many start points climb to the same circle
     const uniq = [];
@@ -665,7 +670,7 @@ export function clusterAt(index, S, W, P, x, y, z, G = null) {
   forNear(S, x, y, R, (i, d2) => {
     if (d2 > R * R || Math.abs(S.sz[i] - z) > P.zTol) return;
     if (F && F.dist(S.sx[i], S.sy[i]) > R * DETOUR) return;
-    if (W.bad && W.bad[i]) danger = true;
+    if (W.bad && W.bad[i]) danger = true; // avoided monsters inside: the routes keep away from them
     const wa = W.w[i];
     const wp = W.w[i + S.n];
     if (!wa && !wp) return;
