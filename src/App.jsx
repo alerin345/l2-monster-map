@@ -55,6 +55,8 @@ export default function App() {
   const [view3d, setView3d] = useState(null); // region shown in 3D, game coordinates
   const [showGeo, setShowGeo] = useState(saved.geo ?? true); // terrain relief from geodata
   const [geoOpacity, setGeoOpacity] = useState(saved.geoOpacity ?? 0.85);
+  const [showAreas, setShowAreas] = useState(saved.areas ?? true); // spawn area polygons
+  useEffect(() => saveSettings({ areas: showAreas }), [showAreas]);
   useEffect(() => saveSettings({ geo: showGeo, geoOpacity }), [showGeo, geoOpacity]);
   const viewRef = useRef(null); // visible part of the map in game coordinates
 
@@ -79,6 +81,8 @@ export default function App() {
   }, [trainParams]);
   const [route, setRoute] = useState(NO_ROUTE);
   const [circle, setCircle] = useState(null); // chosen gathering circle { cx, cy, z }
+  const [hiddenPulls, setHiddenPulls] = useState(() => new Set()); // pullers whose route is hidden
+  useEffect(() => setHiddenPulls(new Set()), [circle]);
   const [drawing, setDrawing] = useState(false);
 
   const chronicle = byId[chronicleId];
@@ -311,11 +315,11 @@ export default function App() {
             aggro: tp.aggro,
             cut: evalRoute ? evalRoute.cut : 0,
             circle: circle && { x: circle.cx, y: circle.cy, r: tp.radius },
-            pulls: circle && pulls ? pulls.map((p) => ({ path: p.path, color: p.color })) : null,
+            pulls: circle && pulls ? pulls.filter((p, i) => !hiddenPulls.has(i)).map((p) => ({ path: p.path, stops: p.stops, color: p.color })) : null,
             kite: circle && kite,
           }
         : null,
-    [train, route, tp.aggro, tp.radius, evalRoute, circle, pulls, kite],
+    [train, route, tp.aggro, tp.radius, evalRoute, circle, pulls, kite, hiddenPulls],
   );
 
   return (
@@ -361,6 +365,14 @@ export default function App() {
               clusters={clusters}
               evalCircle={evalCircle}
               pulls={pulls}
+              hiddenPulls={hiddenPulls}
+              togglePull={(i) =>
+                setHiddenPulls((h) => {
+                  const n = new Set(h);
+                  n.has(i) ? n.delete(i) : n.add(i);
+                  return n;
+                })
+              }
               kite={kite}
               onCluster={onCluster}
               clearCircle={() => setCircle(null)}
@@ -397,6 +409,7 @@ export default function App() {
           selection={selList}
           onAreas={onAreas}
           showGeo={showGeo}
+          showAreas={showAreas}
           geoOpacity={geoOpacity}
         />
         <div className="geo-ctl" title="Prawdziwy teren z geodaty L2J (High Five)">
@@ -405,6 +418,10 @@ export default function App() {
             Teren
           </label>
           {showGeo && <input type="range" min="0.2" max="1" step="0.05" value={geoOpacity} onChange={(e) => setGeoOpacity(+e.target.value)} />}
+          <label title="Pokazuje lub ukrywa wielokąty obszarów spawnu">
+            <input type="checkbox" checked={showAreas} onChange={(e) => setShowAreas(e.target.checked)} />
+            Wielokąty
+          </label>
         </div>
         {!index && !error && <div className="loading">Wczytywanie danych {chronicle.name}…</div>}
         {train && drawing && <div className="loading">Rysowanie trasy: klikaj kolejne punkty na mapie</div>}

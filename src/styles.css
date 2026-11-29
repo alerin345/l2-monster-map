@@ -899,3 +899,10 @@ input:focus {
   height: 4px;
   border-radius: 2px;
 }
+
+.pulls li.off {
+  opacity: 0.5;
+}
+.pulls li input {
+  margin: 0;
+}

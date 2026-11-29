@@ -115,7 +115,7 @@ function MonsterList({ monsters, params }) {
 }
 
 // What a gathering circle holds.
-function CircleSummary({ c, pulls, kite, params, onClose }) {
+function CircleSummary({ c, pulls, kite, hidden, toggle, params, onClose }) {
   const whole = c.areas.filter((a) => a.frac >= 0.5).length;
   return (
     <div className="train-summary">
@@ -185,7 +185,8 @@ function CircleSummary({ c, pulls, kite, params, onClose }) {
       {pulls?.length > 0 && (
         <ul className="pulls">
           {pulls.map((p, i) => (
-            <li key={i}>
+            <li key={i} className={hidden?.has(i) ? 'off' : ''}>
+              <input type="checkbox" checked={!hidden?.has(i)} onChange={() => toggle(i)} title="Pokaż / ukryj trasę na mapie" />
               <span className="swatch" style={{ background: p.color }} />
               <b>Puller {i + 1}</b>
               <span>
@@ -203,7 +204,7 @@ function CircleSummary({ c, pulls, kite, params, onClose }) {
 export default function TrainPanel(props) {
   const { index, params, setParams, route, setRoute, drawing, setDrawing, evalRoute, spots, floors, onSpot } = props;
   const { onOptimize, optimizing, optResult, resetParams, selCount, selMobs, clearSel, selRows } = props;
-  const { clusters, evalCircle, onCluster, clearCircle, pulls, kite } = props;
+  const { clusters, evalCircle, onCluster, clearCircle, pulls, kite, hiddenPulls, togglePull } = props;
   const [onlyView, setOnlyView] = useState(false);
   const [onlySel, setOnlySel] = useState(true); // applies only once some areas are selected
   const useSel = onlySel && selCount > 0;
@@ -266,7 +267,7 @@ export default function TrainPanel(props) {
         )}
       </div>
 
-      {evalCircle && <CircleSummary c={evalCircle} pulls={pulls} kite={kite} params={params} onClose={clearCircle} />}
+      {evalCircle && <CircleSummary c={evalCircle} pulls={pulls} kite={kite} hidden={hiddenPulls} toggle={togglePull} params={params} onClose={clearCircle} />}
 
       {selRows?.length > 0 && (
         <div className="sel-areas">

@@ -36,6 +36,60 @@ const raidSprite = (() => {
 // One canvas that draws every spawn area, raid boss and location directly, instead of
 // thousands of individual Leaflet layers. Leaflet's Canvas renderer is reused only for
 // positioning, resizing and zoom animation.
+// Arrowheads every `spacing` screen pixels along a polyline, pointing the way it goes.
+function arrowsAlong(ctx, pts, color, spacing) {
+  let next = spacing / 2;
+  let run = 0;
+  ctx.fillStyle = color;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+  ctx.lineWidth = 1;
+  for (let k = 1; k < pts.length; k++) {
+    const [ax, ay] = pts[k - 1];
+    const [bx, by] = pts[k];
+    const len = Math.hypot(bx - ax, by - ay);
+    if (!len) continue;
+    const ux = (bx - ax) / len;
+    const uy = (by - ay) / len;
+    while (next <= run + len) {
+      const t = next - run;
+      const x = ax + ux * t;
+      const y = ay + uy * t;
+      ctx.beginPath();
+      ctx.moveTo(x + ux * 7, y + uy * 7);
+      ctx.lineTo(x - ux * 5 - uy * 5, y - uy * 5 + ux * 5);
+      ctx.lineTo(x - ux * 5 + uy * 5, y - uy * 5 - ux * 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      next += spacing;
+    }
+    run += len;
+  }
+}
+
+// "START" tag next to the point where the pull routes begin and end.
+function startLabel(ctx, x, y) {
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  const w = ctx.measureText('START').width + 8;
+  const lx = x + 10;
+  const ly = y - 22;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+  ctx.fillRect(lx, ly, w, 16);
+  ctx.strokeStyle = '#ffd54a';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(lx + 0.5, ly + 0.5, w - 1, 15);
+  ctx.fillStyle = '#ffd54a';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('START', lx + 4, ly + 8.5);
+  ctx.beginPath();
+  ctx.arc(x, y, 6, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffd54a';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#000';
+  ctx.stroke();
+}
+
 const SpawnCanvas = L.Canvas.extend({
   setScene(scene) {
     this._scene = scene;
@@ -129,21 +183,33 @@ const SpawnCanvas = L.Canvas.extend({
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       for (const p of r.pulls) {
+        const pts = p.path.map(([x, y]) => [x * a + bx, y * a + by]);
         ctx.beginPath();
-        p.path.forEach(([x, y], k) => (k ? ctx.lineTo(x * a + bx, y * a + by) : ctx.moveTo(x * a + bx, y * a + by)));
+        pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
         ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
         ctx.lineWidth = 5;
         ctx.stroke();
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 2.5;
         ctx.stroke();
+        // stops: where the monsters are picked up
         ctx.beginPath();
-        for (const [x, y] of p.path.slice(1, -1)) {
+        for (const [x, y] of p.stops || []) {
           ctx.moveTo(x * a + bx + 3.5, y * a + by);
           ctx.arc(x * a + bx, y * a + by, 3.5, 0, Math.PI * 2);
         }
         ctx.fillStyle = p.color;
         ctx.fill();
+        arrowsAlong(ctx, pts, p.color, 70);
+      }
+      // start (and end) of the routes
+      const starts = new Set();
+      for (const p of r.pulls) {
+        const [x, y] = p.path[0];
+        const key = Math.round(x) + ',' + Math.round(y);
+        if (starts.has(key)) continue;
+        starts.add(key);
+        startLabel(ctx, x * a + bx, y * a + by);
       }
       if (r.circle) {
         // keep the gathering point on top of the routes
@@ -229,6 +295,10 @@ const SpawnCanvas = L.Canvas.extend({
   },
   _draw() {},
   _redraw() {},
+  setShowAreas(on) {
+    this._hideAreas = !on;
+    this._drawAll();
+  },
   _drawAll() {
     const ctx = this._ctx;
     const b = this._bounds;
@@ -251,7 +321,7 @@ const SpawnCanvas = L.Canvas.extend({
     const visible = (t) => t.bbox[2] >= vx0 && t.bbox[0] <= vx1 && t.bbox[3] >= vy0 && t.bbox[1] <= vy1;
 
     ctx.lineWidth = 1;
-    for (const [color, list] of s.groups) {
+    for (const [color, list] of this._hideAreas ? [] : s.groups) {
       ctx.beginPath();
       let any = false;
       for (const t of list) {
@@ -315,13 +385,13 @@ const loadAbsent = () =>
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null));
 
-export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85 }) {
+export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85, showAreas = true }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const L_ = useRef({});
   const sceneRef = useRef(null);
   const cb = useRef({});
-  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint, onView, trainMode, onAreas };
+  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint, onView, trainMode, onAreas, showAreas };
   const cfg = chronicle.map;
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
@@ -365,6 +435,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
         if (near(r.x, r.y, RAID_R + 1)) return { type: 'raid', m: r.m, x, y };
       }
       for (const l of sc.locs) if (near(l.x, l.y, LOC_R + 2)) return { type: 'loc', loc: l, x, y };
+      if (!cb.current.showAreas) return { type: 'area', terr: [], rows: [], others: [], x, y, unit };
       const terr = territoriesNear(index, x, y, (POINT_R + 1) * unit).filter((t) => sc.vis.has(t));
       if (!terr.length) return { type: 'area', terr, rows: [], others: [], x, y, unit };
       return { type: 'area', terr, rows: aggregate(terr, pass), others: aggregate(terr, (m) => !pass(m)), x, y, unit };
@@ -574,6 +645,11 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     L_.current.spawns.setScene(scene);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, pass]);
+
+  // Spawn areas shown or hidden
+  useEffect(() => {
+    L_.current.spawns.setShowAreas(showAreas);
+  }, [showAreas]);
 
   // Selected areas
   useEffect(() => {
