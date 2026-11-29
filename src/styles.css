@@ -948,3 +948,11 @@ input:focus {
 .link.skip:hover {
   color: #ff6b5a;
 }
+
+.tip-avoid {
+  color: #ff8a80;
+  font-size: 11px;
+  margin-bottom: 3px;
+  max-width: 320px;
+  white-space: normal;
+}

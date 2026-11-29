@@ -38,6 +38,7 @@ export const DEFAULT_TRAIN = withSpeed({
   radius: 4100, // gathering radius: the puller takes everything inside this circle
   outrun: 18, // speed the puller needs over a monster to outrun it (158 vs 140)
   pullers: 1, // pullers gathering one circle together, each from its own part
+  avoidNearby: true, // keep away from aggressive monsters the filters leave out (mages, archers, too fast)
   walls: true, // walls and cliffs from geodata block the way
   loop: 500, // radius of the loop the puller runs with the train behind him while the mages kill it
 });
@@ -139,7 +140,7 @@ export function trainWeights(index, S, pass, params, onlyTerr = null, avoid = nu
     w[i + S.n] = cntP[t] / S.per[t];
     if (bad && badT[t]) bad[i] = 1;
   }
-  return { w, cntA, cntP, entA, entP, bad };
+  return { w, cntA, cntP, entA, entP, bad, badT: anyBad ? badT : null };
 }
 
 function forNear(S, x, y, r, fn) {

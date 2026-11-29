@@ -193,8 +193,11 @@ export default function App() {
   // (monsters the user chose not to pull are only left out of the count, see trainPass: one
   // can pull the monsters around them without waking them)
   const avoid = useMemo(
-    () => (avoidMask || maxRun !== null ? (m) => (m.atk & avoidMask) !== 0 || (maxRun !== null && m.run > maxRun) : null),
-    [avoidMask, maxRun],
+    () =>
+      trainParams.avoidNearby && (avoidMask || maxRun !== null)
+        ? (m) => (m.atk & avoidMask) !== 0 || (maxRun !== null && m.run > maxRun)
+        : null,
+    [avoidMask, maxRun, trainParams.avoidNearby],
   );
   // monsters the train planner counts: the filters minus the ones left alone
   const trainPass = useMemo(() => (excluded.size ? (m) => pass(m) && !excluded.has(m.id) : pass), [pass, excluded]);
@@ -467,6 +470,7 @@ export default function App() {
           onView={(b) => (viewRef.current = b)}
           trainMode={train}
           selection={selList}
+          avoided={train && weights?.badT ? { ids: weights.badT, avoid } : null}
           onAreas={onAreas}
           showGeo={showGeo}
           showAreas={showAreas}

@@ -99,6 +99,30 @@ const SpawnCanvas = L.Canvas.extend({
     this._sel = list;
     this._drawAll();
   },
+  // Areas the train planner keeps away from (aggressive monsters the filters leave out).
+  setAvoided(ids) {
+    this._avoided = ids;
+    this._drawAll();
+  },
+  _drawAvoided(ctx, a, bx, by, visible) {
+    const ids = this._avoided;
+    const s = this._scene;
+    if (!ids || !s || this._hideAreas) return;
+    ctx.beginPath();
+    for (const [, list] of s.groups)
+      for (const t of list) {
+        if (!ids[t.id] || !t.poly || !visible(t)) continue;
+        const xy = t.poly;
+        ctx.moveTo(xy[0] * a + bx, xy[1] * a + by);
+        for (let i = 2; i < xy.length; i += 2) ctx.lineTo(xy[i] * a + bx, xy[i + 1] * a + by);
+        ctx.closePath();
+      }
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ff3b30';
+    ctx.stroke();
+    ctx.setLineDash([]);
+  },
   // Areas selected with click / Ctrl+click.
   _drawSelection(ctx, a, bx, by) {
     const list = this._sel;
@@ -372,6 +396,7 @@ const SpawnCanvas = L.Canvas.extend({
     }
     ctx.globalAlpha = 1;
 
+    this._drawAvoided(ctx, a, bx, by, visible);
     this._drawSelection(ctx, a, bx, by);
     this._drawRoute(ctx, a, bx, by);
 
@@ -408,13 +433,13 @@ const loadAbsent = () =>
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null));
 
-export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85, showAreas = true, geoSet = 'geo' }) {
+export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85, showAreas = true, geoSet = 'geo', avoided = null }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const L_ = useRef({});
   const sceneRef = useRef(null);
   const cb = useRef({});
-  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint, onView, trainMode, onAreas, showAreas };
+  cb.current = { onPick, onSelect, onLocation, index, pass, drawing, onRoutePoint, onView, trainMode, onAreas, showAreas, avoided };
   const cfg = chronicle.map;
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
@@ -483,7 +508,16 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
           html = `<b>${esc(h.loc.n)}</b>${h.loc.lv ? ` <span class="tl">Lv ${esc(h.loc.lv)}</span>` : ''}`;
         } else if (h?.rows.length) {
           key = 'a' + h.terr.map((t) => t.id).join(',');
-          html = key === lastKey ? null : tipRowsHtml(h.rows, h.others);
+          let note = '';
+          const av = cb.current.avoided;
+          if (av && av.avoid && h.terr.some((t) => av.ids[t.id])) {
+            const names = new Set();
+            for (const t of h.terr)
+              if (av.ids[t.id])
+                for (const e of t.entries) if (e.m.ag && e.m.k !== 'r' && av.avoid(e.m)) names.add(e.m.n);
+            note = `<div class="tip-avoid">Planer omija ten obszar: są tu agresywne ${esc([...names].slice(0, 4).join(', '))} (odfiltrowane checkboxami)</div>`;
+          }
+          html = key === lastKey ? null : note + tipRowsHtml(h.rows, h.others);
         }
         map.getContainer().style.cursor = cb.current.drawing ? 'crosshair' : key ? 'pointer' : '';
         if (!key) {
@@ -673,6 +707,11 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
   useEffect(() => {
     L_.current.spawns.setShowAreas(showAreas);
   }, [showAreas]);
+
+  // Areas the train planner avoids
+  useEffect(() => {
+    L_.current.spawns.setAvoided(avoided ? avoided.ids : null);
+  }, [avoided]);
 
   // Selected areas
   useEffect(() => {

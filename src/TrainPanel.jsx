@@ -273,6 +273,10 @@ export default function TrainPanel(props) {
           <input type="checkbox" checked={params.walls} onChange={(e) => set({ walls: e.target.checked })} />
           Uwzględniaj ściany i klify
         </label>
+        <label className="chk" title="Agresywne moby wyłączone checkboxami (magowie, łucznicy, za szybkie) i tak dołączą do trainu, więc planer omija ich okolice (czerwone obrysy na mapie). Bez tej opcji po prostu się nie liczą.">
+          <input type="checkbox" checked={params.avoidNearby} onChange={(e) => set({ avoidNearby: e.target.checked })} />
+          Omijaj okolice agresywnych magów, łuczników i szybkich
+        </label>
         <button className="big" disabled={optimizing} onClick={() => onOptimize(onlyView, useSel, 'circle')}>
           {optimizing ? 'Szukam najlepszego miejsca…' : 'Generuj najlepszy train'}
         </button>
@@ -441,7 +445,7 @@ export default function TrainPanel(props) {
               {spotName(index, { cx: c.cx, cy: c.cy, top: c.monsters[0]?.m.n })}
               <span className="title">
                 {' '}
-                · Lv {c.lvMin}–{c.lvMax} · {c.areas.filter((a) => a.frac >= 0.5).length} obsz. · EXP {k(c.xp)}
+                · {c.monsters[0]?.m.n} · Lv {c.lvMin}–{c.lvMax} · {c.areas.filter((a) => a.frac >= 0.5).length} obsz. · EXP {k(c.xp)}
               </span>
             </span>
             <span className="count">~{r1(c.retained)}</span>
