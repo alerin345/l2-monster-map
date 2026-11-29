@@ -9,7 +9,7 @@ const RY0 = 18;
 let wallsP = null;
 export function loadWalls() {
   if (!wallsP) {
-    wallsP = fetch('/geo/walls.bin.gz?v=1')
+    wallsP = fetch('/geo/walls.bin.gz?v=3')
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then(async (buf) => {
         if (!buf) return null;
