@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import SpawnSum from './SpawnSum.jsx';
-import { Spd, Toggle } from './Sidebar.jsx';
+import { Rsp, Spd, Toggle } from './Sidebar.jsx';
 import { Icon } from './icons.jsx';
 import { ATK_MAGIC, ATK_RANGED, fmt, levelColor } from './data.js';
 import { SONG_OF_WIND, WIND_WALK, nearestLocationName, withSpeed } from './train.js';
@@ -136,6 +136,7 @@ function MonsterList({ monsters, params, exclude, limit = 40 }) {
           <span className="name">
             {a.m.n}
             <Spd m={a.m} slow={a.m.run < params.speed} />
+            <Rsp m={a.m} />
             {!a.m.ag && <span className="tag tag-c">pasywny</span>}
             {a.m.ag ? <span className="aggro" title="Agresywny">!</span> : null}
             {a.m.soc ? <span className="social" title="Social">!</span> : null}
@@ -319,6 +320,7 @@ export function SelCard({ rows, params, exclude, clear, onClose }) {
                 <span className="name">
                   {r.m.n}
                   <Spd m={r.m} slow={r.m.run < params.speed} />
+                  <Rsp m={r.m} />
                   {!r.m.ag && <span className="tag tag-c">pasywny</span>}
                 </span>
                 <span className="count">{fmt(r.count)}×</span>

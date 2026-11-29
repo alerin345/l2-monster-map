@@ -2,12 +2,12 @@ const cache = new Map();
 
 export function loadChronicle(id) {
   if (cache.has(id)) return cache.get(id);
-  const p = fetch(`/data/${id}.json?v=9`) // bump when the data format changes
+  const raw = fetch(`/data/${id}.json?v=9`) // bump when the data format changes
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
-    })
-    .then(buildIndex);
+    });
+  const p = Promise.all([raw, loadRespawn()]).then(([r, rs]) => buildIndex(r, rs));
   cache.set(id, p);
   p.catch(() => cache.delete(id));
   return p;
@@ -27,7 +27,8 @@ function classify(m) {
 const CELL = 4096; // spatial grid cell size in game units
 
 // Builds the in-memory index from the compact v5 file (see scripts/compact.mjs).
-export function buildIndex(raw) {
+// `respawn`: { npcId: [min, max, typical] } respawn times in seconds (see loadRespawn).
+export function buildIndex(raw, respawn = {}) {
   const territories = raw.areas.map((all, id) => {
     const z = all[0];
     const enc = all.slice(1);
@@ -62,6 +63,7 @@ export function buildIndex(raw) {
   const monsters = raw.monsters.map(([id, n, t, lv, k, r, ag, hp, xp, sp, spawns, run = 0, walk = 0, sk = [], rng = 0, atk = 0, soc = 0]) => {
     const m = { id, n, t, lv, k, r, ag, hp, xp, sp, run, walk, sk, rng, atk, soc, total: 0, s: [], terr: [], spots: [] };
     m.k = classify(m);
+    m.rs = respawn[id] || null;
     for (const [ai, c, pts] of spawns) {
       const ter = territories[ai];
       const p = [];
@@ -175,7 +177,7 @@ export const marksHtml = (m) =>
 
 // One monster line of a map tooltip.
 export const tipRowHtml = (r) =>
-  `<div><b>${fmt(Math.round(r.count))}×</b> ${esc(r.m.n)}${r.m.run ? ` <span class="tl">(${r.m.run})</span>` : ''}${marksHtml(r.m)} <span class="tl">Lv ${r.m.lv}${TIP_TAG[r.m.k] || ''}${r.m.atk ? ' · ' + attackNote(r.m) : ''}</span></div>`;
+  `<div><b>${fmt(Math.round(r.count))}×</b> ${esc(r.m.n)}${r.m.run ? ` <span class="tl">(${r.m.run})</span>` : ''}${marksHtml(r.m)} <span class="tl">Lv ${r.m.lv}${TIP_TAG[r.m.k] || ''}${r.m.atk ? ' · ' + attackNote(r.m) : ''}${r.m.rs ? ' · respawn ' + respawnText(r.m) : ''}</span></div>`;
 
 // Tooltip rows: monsters that pass the filters, then (greyed, at the end) the other monsters
 // of the same spawn areas.
@@ -238,6 +240,26 @@ export function areaColor(entries) {
 }
 
 export const fmt = (n) => n.toLocaleString('pl-PL');
+
+// Respawn times, npcId -> [min, max, typical] in seconds (the same for every chronicle).
+let respawnP = null;
+export function loadRespawn() {
+  if (!respawnP) {
+    respawnP = fetch('/data/respawn.json?v=1')
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}));
+  }
+  return respawnP;
+}
+
+// "40–80 s", "5 min", "18–30 h": a duration range in one unit picked by its upper end.
+export function durationRange(min, max) {
+  const [div, unit] = max < 120 ? [1, 's'] : max < 7200 ? [60, 'min'] : [3600, 'h'];
+  const f = (v) => fmt(Math.round((v / div) * 10) / 10);
+  return min === max || f(min) === f(max) ? `${f(max)} ${unit}` : `${f(min)}–${f(max)} ${unit}`;
+}
+export const respawnText = (m) => (m.rs ? durationRange(m.rs[0], m.rs[1]) : null);
+export const RESPAWN_HINT = 'Czas od śmierci potwora do jego ponownego pojawienia się. W starszych kronikach może się nieco różnić.';
 
 // Names and descriptions of monster skills, "id:level" -> [name, description].
 let skillsP = null;

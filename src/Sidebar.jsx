@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ATK_AOE, ATK_MAGIC, ATK_RANGED, KIND_LABEL, fmt, levelColor, loadSkills, magicElements } from './data.js';
+import { ATK_AOE, ATK_MAGIC, ATK_RANGED, KIND_LABEL, RESPAWN_HINT, fmt, levelColor, loadSkills, magicElements, respawnText } from './data.js';
 import SpawnSum from './SpawnSum.jsx';
 import { Icon } from './icons.jsx';
 
@@ -38,6 +38,17 @@ export function Spd({ m, slow }) {
   );
 }
 
+// Respawn time after a monster name: "⟳ 40–80 s".
+export function Rsp({ m }) {
+  if (!m.rs) return null;
+  return (
+    <span className="rsp" title={`Respawn: ${respawnText(m)}. ${RESPAWN_HINT}`}>
+      {' '}
+      ⟳ {respawnText(m)}
+    </span>
+  );
+}
+
 // How a monster attacks: melee / ranged (with range) / magic.
 function attackLabel(m) {
   const out = [m.atk & ATK_RANGED ? `dystans (${m.rng})` : 'wręcz'];
@@ -53,6 +64,7 @@ function MonsterRow({ m, count, onClick, active }) {
         {m.k === 'r' && <span className="raid-dot">☠ </span>}
         {m.n}
         <Spd m={m} />
+        <Rsp m={m} />
         {m.t && <span className="title"> · {m.t}</span>}
         {m.k === 'q' && <span className="tag tag-q">Quest</span>}
         {m.k === 'c' && <span className="tag tag-c">NPC</span>}
@@ -155,6 +167,10 @@ export function MonsterCard({ m, index, focusTerr, onClose, excluded, toggleExcl
           <div>
             <span>Bieg / chód</span>
             {m.run} / {m.walk}
+          </div>
+          <div title={RESPAWN_HINT}>
+            <span>Czas respawnu</span>
+            {respawnText(m) || 'brak danych'}
           </div>
           <div>
             <span>Respawnów łącznie</span>
