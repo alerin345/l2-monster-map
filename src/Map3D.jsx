@@ -92,6 +92,8 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
   const hostRef = useRef(null);
   const tipRef = useRef(null);
   const apiRef = useRef({});
+  const planRef = useRef(plan);
+  planRef.current = plan;
   const [exag, setExag] = useState(2);
   const [opacity, setOpacity] = useState(1);
   const [groundMode, setGroundMode] = useState('geo'); // 'geo' terrain or 'map' drawn map
@@ -197,10 +199,11 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
           s.position.y = s.userData.h * lift.scale.y + 1;
         }
         // the train plan lies on the terrain
-        drawPlan((x, y) => {
+        groundAt = (x, y) => {
           const v = sample(x, y);
           return v === null ? null : sy(v);
-        });
+        };
+        drawPlan();
         setTerrainNote('Teren z geodaty L2J: ziemia pod drzewami i dachami (olbrzymie drzewa spłaszczone); czerwone krawędzie to ściany i klify. Lochy pod ziemią widać po zmniejszeniu krycia.');
       })();
     } else {
@@ -294,17 +297,29 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     }
 
     // train plan: gathering circle, kiting loop and pull routes, following the ground
+    // It is redrawn in place when the plan changes, without rebuilding the scene.
     let planGroup = null;
     const planLabels = [];
-    const drawPlan = (ground) => {
-      if (!plan) return;
+    let groundAt = null; // terrain height at a game point, once the terrain is loaded
+    const drawPlan = () => {
+      const plan = planRef.current;
+      const ground = groundAt;
       if (planGroup) {
         lift.remove(planGroup);
         planGroup.traverse((o) => {
           o.geometry?.dispose();
           o.material?.dispose();
         });
+        planGroup = null;
       }
+      for (const s of planLabels) {
+        scene.remove(s);
+        s.material.map?.dispose();
+        s.material.dispose();
+        labels.splice(labels.indexOf(s), 1);
+      }
+      planLabels.length = 0;
+      if (!plan) return;
       planGroup = new THREE.Group();
       lift.add(planGroup);
       const base = sy(plan.circle.z);
@@ -367,8 +382,6 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
         }
       }
       // START tag where the routes begin and end
-      for (const s of planLabels) scene.remove(s);
-      planLabels.length = 0;
       const first = plan.pulls?.[0]?.path[0];
       if (first) {
         const p0 = at(first[0], first[1]);
@@ -413,7 +426,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
       }
     }
 
-    drawPlan(null);
+    drawPlan();
 
     // camera
     const camera = new THREE.PerspectiveCamera(45, host.clientWidth / host.clientHeight, 0.1, span * 20 + 1000);
@@ -498,7 +511,7 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
 
-    apiRef.current = { lift, groundMat, labels, topView };
+    apiRef.current = { lift, groundMat, labels, topView, drawPlan };
     const zs = areas.map((a) => a.t.z);
     setStats({ areas: areas.length, zMin: zs.length ? Math.min(...zs) : 0, zMax: zs.length ? Math.max(...zs) : 0, z0 });
 
@@ -521,7 +534,9 @@ export default function Map3D({ cfg, index, pass, bbox, route, routeZ, selection
     };
     // the scene is rebuilt only when the region or data change; sliders update it in place
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, index, pass, bbox, route, routeZ, selection, plan, groundMode, geoSet, showWalls]);
+  }, [cfg, index, pass, bbox, route, routeZ, selection, groundMode, geoSet, showWalls]);
+
+  useEffect(() => apiRef.current.drawPlan?.(), [plan]);
 
   useEffect(() => {
     if (apiRef.current.lift) apiRef.current.lift.scale.y = exag;

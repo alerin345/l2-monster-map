@@ -14,12 +14,40 @@ const k = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' mln' : n >= 1e4 ? Math.rou
 const plural = (n, one, few, many) =>
   n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many;
 
+// Number field. Typed text is applied after a short pause, on Enter or on leaving the field, so
+// typing "5000" recalculates the planner once instead of for 5, 50, 500 and 5000; the arrows
+// apply at once.
 function Num({ label, value, onChange, min = 0, step = 1, hint, unit }) {
+  const [draft, setDraft] = useState(null); // text being typed, null = shows the value
+  const commit = (text) => {
+    setDraft(null);
+    const v = Math.max(min, +text || 0);
+    if (v !== value) onChange(v);
+  };
+  useEffect(() => {
+    if (draft === null) return;
+    const t = setTimeout(() => commit(draft), 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
   return (
     <label className="fld" title={hint}>
       <span>{label}</span>
       <span className="inp">
-        <input type="number" min={min} step={step} value={value} onChange={(e) => onChange(Math.max(min, +e.target.value || 0))} />
+        <input
+          type="number"
+          min={min}
+          step={step}
+          value={draft ?? value}
+          onChange={(e) => {
+            // the spinner arrows (and wheel) change the value by one step: apply at once
+            const kind = e.nativeEvent.inputType || '';
+            if (/^(insert|delete|history)/.test(kind) && kind !== 'insertReplacementText') setDraft(e.target.value);
+            else commit(e.target.value);
+          }}
+          onBlur={() => draft !== null && commit(draft)}
+          onKeyDown={(e) => e.key === 'Enter' && draft !== null && commit(draft)}
+        />
         {unit && <em>{unit}</em>}
       </span>
     </label>
