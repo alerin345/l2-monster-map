@@ -433,6 +433,122 @@ const loadAbsent = () =>
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null));
 
+// Fog over lands the chronicle does not have, like the in-game map: soft cloudy clouds with
+// ragged edges. Drawn at FOG_PX texture pixels per absent cell; the pattern is fixed to world
+// cells, so it does not jump when the chronicle changes.
+const FOG_PX = 16;
+const fogCache = new Map(); // chronicle + map image -> { url, bounds in cells }
+const hash2 = (x, y) => {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+function valueNoise(u, v) {
+  const x = Math.floor(u);
+  const y = Math.floor(v);
+  let fx = u - x;
+  let fy = v - y;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const a = hash2(x, y);
+  const b = hash2(x + 1, y);
+  const c = hash2(x, y + 1);
+  const d = hash2(x + 1, y + 1);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+// fractal noise in 0..1, u and v in cells
+const fbm = (u, v) => (valueNoise(u / 2.2, v / 2.2) * 0.5 + valueNoise(u / 1.1 + 17, v / 1.1) * 0.27 + valueNoise(u / 0.5, v / 0.5 + 31) * 0.15 + valueNoise(u / 0.24 + 7, v / 0.24) * 0.08);
+
+// Separable box blur of a w×h float field, in place.
+function boxBlur(a, w, h, r) {
+  const tmp = new Float32Array(a.length);
+  const n = 2 * r + 1;
+  for (let y = 0; y < h; y++) {
+    let s = 0;
+    for (let x = -r; x <= r; x++) s += a[y * w + Math.min(w - 1, Math.max(0, x))];
+    for (let x = 0; x < w; x++) {
+      tmp[y * w + x] = s / n;
+      s += a[y * w + Math.min(w - 1, x + r + 1)] - a[y * w + Math.max(0, x - r)];
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let y = -r; y <= r; y++) s += tmp[Math.min(h - 1, Math.max(0, y)) * w + x];
+    for (let y = 0; y < h; y++) {
+      a[y * w + x] = s / n;
+      s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x];
+    }
+  }
+}
+
+// cells: [[cx, cy]], x0/y0: cell of the canvas origin, w/h in cells
+function fogCanvas(cells, x0, y0, w, h) {
+  const K = FOG_PX;
+  const W = w * K;
+  const H = h * K;
+  const mask = new Float32Array(W * H);
+  for (const [x, y] of cells) {
+    const px = (x - x0) * K;
+    const py = (y - y0) * K;
+    for (let j = 0; j < K; j++) mask.fill(1, (py + j) * W + px, (py + j) * W + px + K);
+  }
+  for (let i = 0; i < 3; i++) boxBlur(mask, W, H, Math.round(K * 0.35));
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  for (let py = 0; py < H; py++) {
+    const v = y0 + (py + 0.5) / K;
+    for (let px = 0; px < W; px++) {
+      const m = mask[py * W + px];
+      if (m <= 0.02) continue;
+      const u = x0 + (px + 0.5) / K;
+      let n = (fbm(u, v) - 0.5) * 2.4 + 0.5; // stretched: the sum of octaves stays near 0.5
+      n = n < 0 ? 0 : n > 1 ? 1 : n;
+      // ragged, soft edge: the noise pushes the border in and out
+      let e = (m - 0.5 + (n - 0.5) * 0.55) * 1.9 + 0.5;
+      e = e <= 0 ? 0 : e >= 1 ? 1 : e * e * (3 - 2 * e);
+      if (!e) continue;
+      const shade = 0.62 + n * 0.5; // darker hollows, brighter puffs
+      const i = (py * W + px) * 4;
+      d[i] = Math.min(255, 178 * shade);
+      d[i + 1] = Math.min(255, 172 * shade);
+      d[i + 2] = Math.min(255, 160 * shade);
+      d[i + 3] = 255 * e * (0.8 + n * 0.17);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+// The fog image of the given absent cells over one map image, or undefined when none is on it.
+function makeFog(all, cfg, c) {
+  // only the cells on the map image (a few lie far outside it)
+  const mx0 = Math.floor(-cfg.zx / SCALE / c) - 1;
+  const my0 = Math.floor(-cfg.zy / SCALE / c) - 1;
+  const mx1 = Math.floor((cfg.w - cfg.zx) / SCALE / c) + 1;
+  const my1 = Math.floor((cfg.h - cfg.zy) / SCALE / c) + 1;
+  const cells = all.filter(([x, y]) => x >= mx0 && x <= mx1 && y >= my0 && y <= my1);
+  if (!cells.length) return;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of cells) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  // a clear border, so the fog fades out instead of ending at the canvas edge
+  x0 -= 2;
+  y0 -= 2;
+  x1 += 2;
+  y1 += 2;
+  return { url: fogCanvas(cells, x0, y0, x1 - x0 + 1, y1 - y0 + 1).toDataURL(), box: [x0, y0, x1, y1] };
+}
+
 export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85, showAreas = true, geoSet = 'geo', avoided = null }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
@@ -580,7 +696,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     map.fitBounds(bounds);
   }, [cfg]);
 
-  // Dims the lands that do not exist in the chosen chronicle yet (added by later ones).
+  // Covers the lands that the chosen chronicle does not have yet (added by later ones) with fog.
   useEffect(() => {
     const map = mapRef.current;
     let alive = true;
@@ -588,34 +704,14 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
       if (!alive || !data) return;
       L_.current.absent?.remove();
       L_.current.absent = null;
-      const cells = data.chronicles[chronicle.id];
-      if (!cells?.length) return;
-      let x0 = Infinity;
-      let y0 = Infinity;
-      let x1 = -Infinity;
-      let y1 = -Infinity;
-      for (const [x, y] of cells) {
-        x0 = Math.min(x0, x);
-        y0 = Math.min(y0, y);
-        x1 = Math.max(x1, x);
-        y1 = Math.max(y1, y);
-      }
-      // one pixel per cell plus a clear border; the browser smooths the edges when scaling up
-      x0--;
-      y0--;
-      x1++;
-      y1++;
-      const w = x1 - x0 + 1;
-      const h = y1 - y0 + 1;
-      const cv = document.createElement('canvas');
-      cv.width = w;
-      cv.height = h;
-      const ctx = cv.getContext('2d');
-      ctx.fillStyle = 'rgba(18, 16, 14, 0.68)';
-      for (const [x, y] of cells) ctx.fillRect(x - x0, y - y0, 1, 1);
       const c = data.cell;
       const ll = (gx, gy) => [-(cfg.zy + gy * SCALE), cfg.zx + gx * SCALE];
-      L_.current.absent = L.imageOverlay(cv.toDataURL(), [ll(x0 * c, (y1 + 1) * c), ll((x1 + 1) * c, y0 * c)], {
+      const key = chronicle.id + cfg.img;
+      if (!fogCache.has(key)) fogCache.set(key, makeFog(data.chronicles[chronicle.id] || [], cfg, c));
+      const fog = fogCache.get(key);
+      if (!fog) return;
+      const [x0, y0, x1, y1] = fog.box;
+      L_.current.absent = L.imageOverlay(fog.url, [ll(x0 * c, (y1 + 1) * c), ll((x1 + 1) * c, y0 * c)], {
         pane: 'absent',
         interactive: false,
       }).addTo(map);

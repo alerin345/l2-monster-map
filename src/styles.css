@@ -1441,7 +1441,14 @@ kbd {
   margin-left: 6px;
   background: repeating-linear-gradient(90deg, #ff5252 0 5px, transparent 5px 8px);
 }
-.absent-box,
+.absent-box {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+  background: radial-gradient(circle at 35% 40%, #cfc6b4, #8f877a);
+  box-shadow: 0 0 3px 1px rgba(160, 152, 138, 0.6);
+}
 .avoid-box {
   display: inline-block;
   width: 14px;
