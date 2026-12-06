@@ -12,6 +12,7 @@ Interaktywna mapa spawnów potworów Lineage 2 dla kronik od C1 do High Five.
 - **Teren z geodaty**: prawdziwy kształt terenu z góry (cieniowana rzeźba z geodaty L2J High Five: góry, doliny, woda, mury, drogi) jako warstwa pod spawnami, z regulacją krycia
 - **Widok 3D** widocznego fragmentu mapy: domyślnie z góry, prawdziwa wysokość terenu z geodaty (lub płaska mapa rysunkowa), obszary spawnu na swojej wysokości (Z), więc widać piętra lochów i wieże; przesuwanie, obrót, pochylenie, zoom, przesadzenie wysokości i przezroczystość podłoża
 - raid bossy oznaczone na mapie, link do widoku można udostępnić (stan w adresie URL)
+- **Teleporty**: przycisk obok „Warstwy” otwiera listę gatekeeperów wybranej kroniki z celami i cenami (adena, opcjonalnie teleporty Noblesse); wyszukiwarka po mieście, gatekeeperze lub celu pokazuje, skąd najtaniej dolecieć; cel można pokazać na mapie. Dane z L2J Mobius (C1, C4, Interlude, Gracia Epilogue, High Five); pozostałe kroniki biorą najbliższe dane bez miejsc, których jeszcze nie ma
 
 ## Planer trainu
 

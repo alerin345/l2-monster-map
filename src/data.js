@@ -271,3 +271,18 @@ export function loadSkills() {
   }
   return skillsP;
 }
+
+// Gatekeepers and their teleports, per chronicle (public/data/teleports.json, from L2J Mobius).
+// chronicles[id] = { src, exact, npcs: [[npcId, name, x, y, z, normal, noblesse]] }
+// normal: [name, x, y, z, adena, castleId]; noblesse: [name, x, y, z, adena, tokens, tokenItemId]
+let teleportsP = null;
+export function loadTeleports() {
+  if (!teleportsP) {
+    teleportsP = fetch('/data/teleports.json?v=1').then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    });
+    teleportsP.catch(() => (teleportsP = null));
+  }
+  return teleportsP;
+}

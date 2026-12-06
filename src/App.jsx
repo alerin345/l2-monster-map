@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView.jsx';
 import Sidebar, { MonsterCard } from './Sidebar.jsx';
+import TeleportsModal from './TeleportsModal.jsx';
 import TrainPanel, { Busy, CircleCard, SelCard } from './TrainPanel.jsx';
 import { Icon } from './icons.jsx';
 import { CHRONICLES, byId } from './chronicles.js';
@@ -70,6 +71,8 @@ export default function App() {
   const viewRef = useRef(null); // visible part of the map in game coordinates
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [teleportsOpen, setTeleportsOpen] = useState(false);
+  const [tpPin, setTpPin] = useState(null); // teleport shown on the map { from: gatekeeper, to: destination | null }
   const [showLegend, setShowLegend] = useState(saved.legend ?? true);
   useEffect(() => saveSettings({ legend: showLegend }), [showLegend]);
   const [showSel, setShowSel] = useState(false); // card with the monsters of the selected areas
@@ -120,6 +123,7 @@ export default function App() {
     setCircle(null);
     setSelArea(new Set());
     setView3d(null);
+    setTpPin(null);
     loadChronicle(chronicleId)
       .then((ix) => alive && setIndex(ix))
       .catch((e) => alive && setError(e.message));
@@ -441,6 +445,7 @@ export default function App() {
     setDrawing(false);
     setPanelOpen(true);
   };
+  const closeTeleports = useCallback(() => setTeleportsOpen(false), []);
   const plural = (n, one, few, many) => (n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many);
 
   return (
@@ -568,6 +573,7 @@ export default function App() {
           trainMode={train}
           selection={selList}
           avoided={train && weights?.badT ? { ids: weights.badT, avoid } : null}
+          teleport={tpPin}
           onAreas={onAreas}
           showGeo={showGeo}
           showAreas={showAreas}
@@ -578,6 +584,17 @@ export default function App() {
         <div className="map-tools">
           <button className={`mbtn ${layersOpen ? 'on' : ''}`} aria-expanded={layersOpen} onClick={() => setLayersOpen(!layersOpen)}>
             <Icon name="layers" /> Warstwy
+          </button>
+          <button
+            className={`mbtn ${teleportsOpen ? 'on' : ''}`}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setLayersOpen(false);
+              setTeleportsOpen(true);
+            }}
+            title={`Teleporty gatekeeperów i ich ceny w ${chronicle.name}`}
+          >
+            <Icon name="portal" /> Teleporty
           </button>
           {index && (
             <button className="mbtn" onClick={() => viewRef.current && setView3d([...viewRef.current])} title="Widok 3D widocznego fragmentu mapy">
@@ -626,6 +643,28 @@ export default function App() {
           </div>
         )}
 
+        {tpPin && (
+          <div className={`pill tp-pill ${card ? 'low' : ''}`} role="status">
+            <Icon name="portal" size={14} />
+            <span className="tp-pill-text">
+              {tpPin.to ? (
+                <>
+                  {tpPin.from.place} → <b>{tpPin.to.d}</b> · {tpPin.to.a ? `${tpPin.to.a.toLocaleString('pl-PL')} a` : tpPin.to.tok ? 'Noblesse' : 'za darmo'}
+                </>
+              ) : (
+                <>
+                  Gatekeeper <b>{tpPin.from.n}</b> · {tpPin.from.place}
+                </>
+              )}
+            </span>
+            <button className="btn sm ghost" onClick={() => setTeleportsOpen(true)}>
+              Lista
+            </button>
+            <button className="btn icon ghost" onClick={() => setTpPin(null)} aria-label="Ukryj teleport na mapie">
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        )}
         <div className="map-status">
           {!index && !error && (
             <div className="pill">
@@ -753,6 +792,20 @@ export default function App() {
               onClose={() => setView3d(null)}
             />
           </Suspense>
+        )}
+        {teleportsOpen && (
+          <TeleportsModal
+            chronicle={chronicle}
+            index={index}
+            center={viewRef.current ? [(viewRef.current[0] + viewRef.current[2]) / 2, (viewRef.current[1] + viewRef.current[3]) / 2] : null}
+            onClose={closeTeleports}
+            onShow={(from, to) => {
+              const t = to || from;
+              setTeleportsOpen(false);
+              setTpPin({ from, to });
+              setFocus({ terr: [{ bbox: [t.x - 3000, t.y - 3000, t.x + 3000, t.y + 3000] }], maxZoom: 1.5 });
+            }}
+          />
         )}
         {showLegend && <Legend train={train} onHide={() => setShowLegend(false)} />}
       </main>

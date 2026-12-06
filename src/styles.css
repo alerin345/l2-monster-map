@@ -1700,3 +1700,237 @@ kbd {
   font-weight: normal;
   white-space: nowrap;
 }
+
+/* ---------- teleports modal ---------- */
+.modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  background: rgba(5, 5, 8, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.tp-modal {
+  width: min(880px, 100%);
+  height: min(640px, 100%);
+  overflow: hidden;
+}
+.tp-chron {
+  color: var(--muted);
+  font-weight: 500;
+}
+.tp-tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px 10px;
+}
+.tp-note {
+  margin: 0 14px 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--gold-bg);
+  border: 1px solid var(--gold-line);
+  color: #f3cd7a;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tp-note svg {
+  flex: none;
+}
+.tp-tools .search {
+  min-width: 0;
+}
+.tp-tools .tg {
+  flex: none;
+}
+.tp-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  border-top: 1px solid var(--line);
+}
+.tp-empty {
+  grid-column: 1 / -1;
+  padding: 24px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tp-empty.sm {
+  padding: 10px 0;
+  font-size: 12px;
+}
+.tp-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+.tp-gk {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font-weight: 500;
+}
+.tp-gk:hover {
+  background: var(--panel-2);
+}
+.tp-gk.on {
+  background: var(--gold-bg);
+  border-color: var(--gold-line);
+  color: #f3cd7a;
+}
+.tp-hit {
+  font-size: 11px;
+  color: var(--ok);
+  white-space: nowrap;
+}
+.tp-dest {
+  overflow-y: auto;
+  padding: 10px 14px 14px;
+}
+.tp-dest-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.tp-dest-head b {
+  font-size: 15px;
+  color: var(--text-hi);
+}
+.tp-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 14px;
+}
+.tp-table th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #a29e94;
+  text-align: left;
+  padding: 6px 6px 6px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.tp-table th.right {
+  text-align: right;
+}
+.tp-table td {
+  padding: 3px 6px 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.tp-table tr.hit td {
+  background: rgba(127, 240, 166, 0.06);
+}
+.tp-price {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--gold-hi);
+  font-weight: 600;
+}
+.tp-price.free {
+  color: var(--ok);
+}
+.tp-tok {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tp-castle {
+  margin-left: 6px;
+  color: var(--faint);
+  font-size: 13px;
+  cursor: help;
+}
+.tp-go {
+  width: 28px;
+  height: 28px;
+}
+.tp-modal mark {
+  background: none;
+  color: var(--ok);
+  font-weight: 700;
+}
+.tp-label {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000;
+}
+.tp-label.to span {
+  color: #d9c6ff;
+}
+.tp-label.from {
+  color: #f3cd7a;
+  font-size: 11px;
+}
+@media (max-width: 760px) {
+  .modal-back {
+    padding: 8px 8px 68px;
+    align-items: stretch;
+  }
+  .tp-modal {
+    height: auto;
+  }
+  .tp-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 34%) 1fr;
+  }
+  .tp-list {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .tp-modal .pop-foot {
+    display: none;
+  }
+  .pill.tp-pill,
+  .pill.tp-pill.low {
+    top: 56px;
+    bottom: auto;
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+}
+.pill.tp-pill {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  z-index: 1001;
+  flex-wrap: nowrap;
+  max-width: min(520px, calc(100% - 24px));
+  padding: 4px 6px 4px 12px;
+}
+.pill.tp-pill svg {
+  flex: none;
+}
+/* a detail card is open on the right: the teleport pill goes to the bottom, left of it */
+.pill.tp-pill.low {
+  top: auto;
+  bottom: 12px;
+  right: 404px;
+}
+.tp-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -549,7 +549,7 @@ function makeFog(all, cfg, c) {
   return { url: fogCanvas(cells, x0, y0, x1 - x0 + 1, y1 - y0 + 1).toDataURL(), box: [x0, y0, x1, y1] };
 }
 
-export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85, showAreas = true, geoSet = 'geo', avoided = null }) {
+export default function MapView({ chronicle, index, pass, selected, query, focus, onPick, onSelect, onLocation, drawing, onRoutePoint, route, onView, trainMode, selection, onAreas, showGeo, geoOpacity = 0.85, showAreas = true, geoSet = 'geo', avoided = null, teleport = null }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const L_ = useRef({});
@@ -580,8 +580,9 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     map.createPane('spawns').style.zIndex = 350;
     const spawns = new SpawnCanvas({ pane: 'spawns', padding: 0.3 }).addTo(map);
     const hl = L.layerGroup().addTo(map);
+    const tp = L.layerGroup().addTo(map);
     const tip = L.tooltip({ direction: 'top', offset: [0, -10], className: 'terr-tip', opacity: 1 });
-    L_.current = { spawns, hl, tip };
+    L_.current = { spawns, hl, tip, tp };
     mapRef.current = map;
 
     // Finds what is under a screen point: raid boss, location or spawn areas.
@@ -857,6 +858,26 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, selected, query]);
+
+  // Teleport picked in the teleports list: gatekeeper, destination and a dashed line between them
+  useEffect(() => {
+    const g = L_.current.tp;
+    g.clearLayers();
+    if (!teleport) return;
+    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+    const label = (x, y, html, cls) =>
+      L.marker(toLL(x, y), { icon: L.divIcon({ className: `tp-label ${cls}`, html, iconSize: null, iconAnchor: [-10, 10] }), interactive: false });
+    const { from, to } = teleport;
+    if (to) {
+      g.addLayer(L.polyline([toLL(from.x, from.y), toLL(to.x, to.y)], { color: '#b48cff', weight: 2, dashArray: '6 6', opacity: 0.9, interactive: false }));
+      g.addLayer(L.circleMarker(toLL(to.x, to.y), { radius: 8, color: '#000', weight: 2, fillColor: '#b48cff', fillOpacity: 1, interactive: false }));
+      const fee = to.a ? `${to.a.toLocaleString('pl-PL')} a` : to.tok ? 'Noblesse' : 'za darmo';
+      g.addLayer(label(to.x, to.y, `<b>${esc(to.d)}</b> <span>${fee}</span>`, 'to'));
+    }
+    g.addLayer(L.circleMarker(toLL(from.x, from.y), { radius: 6, color: '#000', weight: 2, fillColor: '#e3b04b', fillOpacity: 1, interactive: false }));
+    g.addLayer(label(from.x, from.y, `GK ${esc(from.n)}`, 'from'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teleport, chronicle]);
 
   // Fly to a set of territories when asked
   useEffect(() => {
