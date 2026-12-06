@@ -44,7 +44,7 @@ export default function TeleportsModal({ chronicle, index, center, tax, setTax, 
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [q, setQ] = useState('');
-  const [noble, setNoble] = useState(false);
+  const [nobleOn, setNoble] = useState(false);
   const [sel, setSel] = useState(null);
   const searchRef = useRef(null);
 
@@ -71,6 +71,9 @@ export default function TeleportsModal({ chronicle, index, center, tax, setTax, 
     return gatekeepers(entry.npcs, index?.locations).sort((a, b) => a.place.localeCompare(b.place) || a.n.localeCompare(b.n));
   }, [entry, index]);
 
+  // Noblesse came with the Olympiad in C3: older chronicles have no Noblesse teleports
+  const hasNoble = gks.some((g) => g.nb.length);
+  const noble = nobleOn && hasNoble;
   const needle = q.trim().toLowerCase();
   // Gatekeepers that match the search: by place or name, or by one of their destinations.
   const rows = useMemo(
@@ -126,8 +129,11 @@ export default function TeleportsModal({ chronicle, index, center, tax, setTax, 
             />
             <span>%</span>
           </label>
-          <label className="tg" title="Dodatkowe teleporty tylko dla postaci z Noblesse">
-            <input type="checkbox" checked={noble} onChange={(e) => setNoble(e.target.checked)} />
+          <label
+            className={`tg ${hasNoble || !data ? '' : 'off'}`}
+            title={hasNoble || !data ? 'Dodatkowe teleporty tylko dla postaci z Noblesse' : `W ${chronicle.name.split(':')[0]} nie ma jeszcze Noblesse (od C3, razem z Olimpiadą)`}
+          >
+            <input type="checkbox" checked={noble} disabled={!hasNoble} onChange={(e) => setNoble(e.target.checked)} />
             <span>Noblesse</span>
           </label>
         </div>

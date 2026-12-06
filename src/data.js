@@ -278,7 +278,7 @@ export function loadSkills() {
 let teleportsP = null;
 export function loadTeleports() {
   if (!teleportsP) {
-    teleportsP = fetch('/data/teleports.json?v=1').then((r) => {
+    teleportsP = fetch('/data/teleports.json?v=2').then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     });
