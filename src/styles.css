@@ -1934,3 +1934,24 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tp-tax {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tp-tax input {
+  width: 56px;
+  text-align: right;
+}
+@media (max-width: 760px) {
+  .tp-tools {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+  }
+  .tp-tools .search {
+    flex-basis: 100%;
+  }
+}

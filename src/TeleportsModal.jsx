@@ -5,7 +5,9 @@ import { nearestLocationName } from './train.js';
 
 const CASTLES = { 1: 'Gludio', 2: 'Dion', 3: 'Giran', 4: 'Oren', 5: 'Aden', 6: 'Innadril', 7: 'Goddard', 8: 'Rune', 9: 'Schuttgart' };
 
-const price = (a) => (a ? `${fmt(a)} a` : 'za darmo');
+// Fee with the castle tax (tax in %, 0 = no tax).
+export const withTax = (a, tax) => Math.round(a * (1 + tax / 100));
+const price = (a, tax) => (a ? `${fmt(withTax(a, tax))} a` : 'za darmo');
 
 // Gatekeepers of the chronicle with the place they stand in.
 function gatekeepers(raw, locations) {
@@ -36,8 +38,9 @@ function Hl({ text, needle }) {
 
 // Modal with the gatekeepers of the chosen chronicle, their destinations and fees.
 // center: [x, y] of the visible map, picks the nearest gatekeeper at the start.
-// onShow(gatekeeper, destination): show the teleport on the map.
-export default function TeleportsModal({ chronicle, index, center, onShow, onClose }) {
+// onShow(gatekeeper, destination): show the teleport on the map; destination.fee is the fee with tax.
+// tax: castle tax in % added to adena fees.
+export default function TeleportsModal({ chronicle, index, center, tax, setTax, onShow, onClose }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [q, setQ] = useState('');
@@ -109,6 +112,20 @@ export default function TeleportsModal({ chronicle, index, center, onShow, onClo
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
+          <label className="tp-tax" title="Podatek zamku doliczany do ceny teleportu (ustawia go lord zamku)">
+            <span>Podatek</span>
+            <input
+              className="csel"
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              value={tax}
+              onChange={(e) => setTax(Math.min(100, Math.max(0, Math.round(+e.target.value) || 0)))}
+              aria-label="Podatek zamku w procentach"
+            />
+            <span>%</span>
+          </label>
           <label className="tg" title="Dodatkowe teleporty tylko dla postaci z Noblesse">
             <input type="checkbox" checked={noble} onChange={(e) => setNoble(e.target.checked)} />
             <span>Noblesse</span>
@@ -144,20 +161,20 @@ export default function TeleportsModal({ chronicle, index, center, onShow, onClo
                         </span>
                       </span>
                       {hit && (
-                        <span className="tp-hit" title={`${hit.d}: ${price(hit.a)}`}>
-                          {price(hit.a)}
+                        <span className="tp-hit" title={`${hit.d}: ${price(hit.a, tax)}`}>
+                          {price(hit.a, tax)}
                         </span>
                       )}
                     </button>
                   </li>
                 ))}
               </ul>
-              {current && <Destinations g={current} noble={noble} needle={needle} items={data.items} onShow={onShow} />}
+              {current && <Destinations g={current} noble={noble} needle={needle} items={data.items} tax={tax} onShow={(g, t) => onShow(g, t && { ...t, fee: withTax(t.a, tax) })} />}
             </>
           )}
         </div>
         <div className="pop-foot">
-          Ceny bazowe w adenach (dane L2J). Do miasta, którego zamek jest oblegany (⚔), nie można się teleportować. Serwery często zmieniają ceny: darmowe teleporty do
+          Ceny w adenach z podatkiem zamku <b>{tax}%</b> ({tax ? `cena bazowa z danych L2J + ${tax}%` : 'cena bazowa z danych L2J'}). Do miasta, którego zamek jest oblegany (⚔), nie można się teleportować. Serwery często zmieniają ceny: darmowe teleporty do
           określonego poziomu, zniżki w wybrane godziny.
         </div>
       </div>
@@ -180,7 +197,7 @@ function pickNearest(rows, center) {
   return best;
 }
 
-function Destinations({ g, noble, needle, items, onShow }) {
+function Destinations({ g, noble, needle, items, tax, onShow }) {
   return (
     <section className="tp-dest" aria-label={`Teleporty: ${g.place}`}>
       <div className="tp-dest-head">
@@ -212,7 +229,7 @@ function Destinations({ g, noble, needle, items, onShow }) {
                     </span>
                   )}
                 </td>
-                <td className={`right tp-price ${t.a ? '' : 'free'}`}>{price(t.a)}</td>
+                <td className={`right tp-price ${t.a ? '' : 'free'}`}>{price(t.a, tax)}</td>
                 <td className="right">
                   <button className="btn icon ghost tp-go" onClick={() => onShow(g, t)} title={`Pokaż na mapie: ${t.d}`} aria-label={`Pokaż na mapie: ${t.d}`}>
                     <Icon name="pin" size={14} />
@@ -240,7 +257,7 @@ function Destinations({ g, noble, needle, items, onShow }) {
                   <td>
                     <Hl text={t.d} needle={needle} />
                   </td>
-                  <td className="right tp-price">{t.a ? `${fmt(t.a)} a` : '—'}</td>
+                  <td className="right tp-price">{t.a ? `${fmt(withTax(t.a, tax))} a` : '—'}</td>
                   <td className="right tp-tok">{t.tok ? `${t.tok}× ${items[t.item] || 'przepustka'}` : '—'}</td>
                   <td className="right">
                     <button className="btn icon ghost tp-go" onClick={() => onShow(g, t)} title={`Pokaż na mapie: ${t.d}`} aria-label={`Pokaż na mapie: ${t.d}`}>

@@ -72,6 +72,8 @@ export default function App() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [teleportsOpen, setTeleportsOpen] = useState(false);
+  const [tpTax, setTpTax] = useState(saved.tpTax ?? 0); // castle tax in % added to teleport fees
+  useEffect(() => saveSettings({ tpTax }), [tpTax]);
   const [tpPin, setTpPin] = useState(null); // teleport shown on the map { from: gatekeeper, to: destination | null }
   const [showLegend, setShowLegend] = useState(saved.legend ?? true);
   useEffect(() => saveSettings({ legend: showLegend }), [showLegend]);
@@ -649,7 +651,7 @@ export default function App() {
             <span className="tp-pill-text">
               {tpPin.to ? (
                 <>
-                  {tpPin.from.place} → <b>{tpPin.to.d}</b> · {tpPin.to.a ? `${tpPin.to.a.toLocaleString('pl-PL')} a` : tpPin.to.tok ? 'Noblesse' : 'za darmo'}
+                  {tpPin.from.place} → <b>{tpPin.to.d}</b> · {tpPin.to.fee ? `${tpPin.to.fee.toLocaleString('pl-PL')} a` : tpPin.to.tok ? 'Noblesse' : 'za darmo'}
                 </>
               ) : (
                 <>
@@ -798,6 +800,8 @@ export default function App() {
             chronicle={chronicle}
             index={index}
             center={viewRef.current ? [(viewRef.current[0] + viewRef.current[2]) / 2, (viewRef.current[1] + viewRef.current[3]) / 2] : null}
+            tax={tpTax}
+            setTax={setTpTax}
             onClose={closeTeleports}
             onShow={(from, to) => {
               const t = to || from;

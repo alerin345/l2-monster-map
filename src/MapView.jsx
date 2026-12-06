@@ -871,7 +871,7 @@ export default function MapView({ chronicle, index, pass, selected, query, focus
     if (to) {
       g.addLayer(L.polyline([toLL(from.x, from.y), toLL(to.x, to.y)], { color: '#b48cff', weight: 2, dashArray: '6 6', opacity: 0.9, interactive: false }));
       g.addLayer(L.circleMarker(toLL(to.x, to.y), { radius: 8, color: '#000', weight: 2, fillColor: '#b48cff', fillOpacity: 1, interactive: false }));
-      const fee = to.a ? `${to.a.toLocaleString('pl-PL')} a` : to.tok ? 'Noblesse' : 'za darmo';
+      const fee = to.fee ? `${to.fee.toLocaleString('pl-PL')} a` : to.tok ? 'Noblesse' : 'za darmo';
       g.addLayer(label(to.x, to.y, `<b>${esc(to.d)}</b> <span>${fee}</span>`, 'to'));
     }
     g.addLayer(L.circleMarker(toLL(from.x, from.y), { radius: 6, color: '#000', weight: 2, fillColor: '#e3b04b', fillOpacity: 1, interactive: false }));
